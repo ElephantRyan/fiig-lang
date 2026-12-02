@@ -214,7 +214,7 @@ func TestALimitAboveTheApplicationMaximum(t *testing.T) {
 	fanOut := func(limit string) string {
 		return "workflow fanOut(ids: List<string>) -> BatchResult<string, string, string> {\n    return concurrent(id in ids, limit: " + limit + "): echo(id);\n}\n"
 	}
-	echo := "rule echo(id: string) -> Result<string, string> {\n    return Ok(id);\n}\n"
+	echo := "conversion echo(id: string) -> Result<string, string> {\n    return Ok(id);\n}\n"
 	load := func(appLimit, depLimit string) []error {
 		ws := writeTree(t, map[string]string{
 			"dep/fiig.pkg.json":       `{"path": "t.dep", "kind": "library", "version": "1.0.0"}`,

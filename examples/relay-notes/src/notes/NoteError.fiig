@@ -1,0 +1,5 @@
+// A rule's error is a type its callers can match on, not a sentence
+// (ADR 0151 §8).
+enum NoteError {
+    Blank(id: string)
+}

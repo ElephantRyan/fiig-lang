@@ -1,7 +1,7 @@
 # ADR 0151: A Formula May Say Why It Failed
 
 Status: Accepted (2026-11-25, by the owner). Implemented the same day (see
-Implementation notes). §7 added and built 2026-12-01, by the owner.
+Implementation notes). §7 and §8 added and built 2026-12-01, by the owner.
 Date: 2026-11-25
 Amends: ADR 0049 §2.2 (restriction 3 and its Rationale), ADR 0139 §2 (B7's
 hint).
@@ -239,9 +239,8 @@ fence follows where decisions live, not what a package calls itself:
 - **A format's error stays allowed anywhere:** a library's (`calendar.TimeError`)
   passed on with `?`, or an application's own (`CsvError`) that no rule
   returns. A rule maps it into its domain's error with `mapErr`.
-- **`string` is a type like any other.** Where a rule fails with
-  `Result<T, string>`, a formula can't, so `Err("insufficient funds")` is
-  no way around it; where no rule does, a formula may.
+- **`string` collides with nothing**, since no rule may fail with it
+  (§8): a formula's `string` error is never K6.
 - **Private helpers count.** A rule's private helper returning an error
   adds it to what the package's rules fail with, and a group's private
   helper is checked as its members are.
@@ -256,6 +255,45 @@ Only a rule's error counts, not a conversion's, activity's or workflow's:
 those aren't isolated, so a formula failing as one does gets around
 nothing. Only a direct `Result<T, E>` return is compared, as the catalog's
 `error` field reads it (§4).
+
+### 8. A rule fails with a type it declares, not a primitive (F3)
+
+*Added 2026-12-01, by the owner, alongside §7.* A rule may not return
+`Result<T, E>` where `E` is a primitive: `string`, `int`, `bool` or any
+other. The checker reports it as F3:
+
+```fiig
+rule checkNote(note: Note) -> Result<Note, string> {   // F3
+    ...
+}
+```
+
+```
+[F3] rule checkNote fails with string, and a rule's error is a type its
+callers can match on, not a string: declare an enum for the ways this
+decision fails (`enum NoteError { Blank(id: string) }`) and return one of
+its variants (ADR 0151 §8)
+```
+
+- **A rule is a decision, and its failure is part of its answer.** A caller
+  matches on `NoteError.Blank` or maps it with `mapErr`; a sentence can
+  only be shown. A rule failing with `string` is a domain error that
+  hasn't been named yet.
+- **It keeps §7 quiet.** `string` is what every kind reaches for before an
+  error is named. Compared by §7, one rule failing with `string` would make
+  every formula's `string` error in its package a collision, decision or
+  not. With no rule failing with a primitive, a formula's `string` error
+  collides with nothing.
+- **Only rules, and a rule's private helpers.** A formula, conversion,
+  gateway, activity or workflow may still fail with `string`: a driver's
+  reply reader, or a gateway passing on a foreign system's message, has a
+  sentence to give and no domain to name. Banning it there was weighed and
+  left out: about thirty sites, most of them internal to the drivers, for
+  matchable failures nothing has asked for yet.
+
+The one rule in the corpus that failed with `string`, `relay-notes`'
+`checkNote`, now fails with a `NoteError` enum, and the activity and
+workflow above it with it.
 
 ## Alternatives considered
 
@@ -463,7 +501,23 @@ as §7.
 - **Tests**: `TestAFormulaMayNotFailTheWayARuleFailsK6` (a member and a
   group helper), `TestAFormulaMayFailWithAFormatsErrorK6` (an app's own
   `CsvError`, and `string` where no rule fails with it),
-  `TestAPackageWithNoRulesIsNotK6`, `TestAStringErrorIsK6WhenARuleFailsWithOne`.
+  `TestAPackageWithNoRulesIsNotK6` (`TestAStringErrorIsK6WhenARuleFailsWithOne`
+  was replaced by §8's F3 test).
 - **Dogfooded**: the four bundled drivers, every example with a manifest,
   and a copy of Hearsay (with phase 1's `syntax.*` renames applied) check
   clean. Nothing in the corpus is K6, so nothing migrates.
+
+## Implementation notes (2026-12-02): §8
+
+- **Checker**: F3 is reported from the same package pass as K6
+  (`checkFormulaErrors`): a rule's or rule helper's error that resolves to
+  a primitive is F3 and is left out of what K6 compares.
+- **Tests**: `TestARuleMayNotFailWithAPrimitiveF3` (a `string` and an
+  `int` error, and a formula's `string` error that isn't K6 beside them).
+  Four Go tests that used a `string`-failing rule as scaffolding now use a
+  conversion (`json_test.go`'s wrong-error case, the loader's
+  `TestALimitAboveTheApplicationMaximum`, the runtime's `try` case and
+  `TestNameInsideOkKeepsANestedResult`).
+- **Migrated**: `examples/relay-notes` (`NoteError`). Every example
+  (checked with `-workspace examples`), the bundled drivers and a copy of
+  Hearsay check clean; Hearsay has no rule failing with a primitive.

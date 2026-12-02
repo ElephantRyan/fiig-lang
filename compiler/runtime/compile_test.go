@@ -94,7 +94,7 @@ func TestCompiledBodiesMatchTheTreeWalk(t *testing.T) {
         Err(reason) -> reason
     }
 }`}, "f", map[string]Value{"r": Result{Ok: true, Value: Int(5)}}},
-		{"try", []string{`rule f(r: Result<int, string>) -> Result<int, string> {
+		{"try", []string{`conversion f(r: Result<int, string>) -> Result<int, string> {
     n = r?;
     return Ok(n + 1);
 }`}, "f", map[string]Value{"r": Result{Ok: false, Value: Str("no")}}},

@@ -346,15 +346,23 @@ func TestAPackageWithNoRulesIsNotK6(t *testing.T) {
 	}
 }
 
-// TestAStringErrorIsK6WhenARuleFailsWithOne: string is no escape where a
-// rule already fails with it.
-func TestAStringErrorIsK6WhenARuleFailsWithOne(t *testing.T) {
-	diags := checkGeo(t, "rule refundable(n: int) -> Result<int, string> {\n\treturn Ok(n);\n}", `formulas money {
+// TestARuleMayNotFailWithAPrimitiveF3 is ADR 0151 §8: a rule's error is a
+// type its callers can match on. With none failing with string, a formula's
+// string error collides with nothing, so it isn't K6 too.
+func TestARuleMayNotFailWithAPrimitiveF3(t *testing.T) {
+	diags := checkGeo(t, `rule refundable(n: int) -> Result<int, string> {
+	return Ok(n);
+}`, `rule rounded(n: int) -> Result<int, int> {
+	return Ok(n);
+}`, `formulas money {
 	formula affordable(n: int) -> Result<int, string> {
 		return Err("insufficient funds");
 	}
 }`)
-	if got := rules(diags)["K6"]; got != 1 {
-		t.Errorf("got %d K6, want 1: %+v", got, diags)
+	if got := rules(diags); got["F3"] != 2 || got["K6"] != 0 || len(diags) != 2 {
+		t.Errorf("got %v, want 2 F3 and nothing else: %+v", got, diags)
+	}
+	if countMessages(diags, "rule refundable fails with string") != 1 {
+		t.Errorf("the F3 message doesn't name the rule: %+v", diags)
 	}
 }

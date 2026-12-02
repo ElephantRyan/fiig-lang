@@ -1,6 +1,6 @@
-rule checkNote(note: Note) -> Result<Note, string> {
+rule checkNote(note: Note) -> Result<Note, NoteError> {
     if (note.text.isBlank()) {
-        return Err("note ${note.id} has no text");
+        return Err(NoteError.Blank(id: note.id));
     }
 
     return Ok(note);

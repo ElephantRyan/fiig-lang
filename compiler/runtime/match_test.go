@@ -6,7 +6,7 @@ import "testing"
 // is itself a Result; only a bare name at the top of an arm unwraps one.
 // Found by ADR 0084's relay driver, whose reply is a decoded nested Result.
 func TestNameInsideOkKeepsANestedResult(t *testing.T) {
-	src := `rule unwrapOnce(n: int) -> Result<int, string> {
+	src := `conversion unwrapOnce(n: int) -> Result<int, string> {
     inner: Result<int, string> = Ok(n);
     outer: Result<Result<int, string>, string> = Ok(inner);
     return match (outer) {

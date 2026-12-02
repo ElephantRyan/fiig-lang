@@ -129,8 +129,9 @@ func (c *checker) callSibling(f *syntax.FormulaDecl, args []syntax.Arg, start le
 	return c.resolve(f.ReturnType)
 }
 
-// checkFormulaErrors is K6 (ADR 0151 §7): a formula may not fail the way a
-// rule in its own package fails. A formula every kind may call that
+// checkFormulaErrors is F3 and K6 (ADR 0151 §8, §7): a rule's error is a
+// declared type, not a primitive, and a formula may not fail the way a rule
+// in its own package fails. A formula every kind may call that
 // returns a rule's error is a decision in a formula's clothes, the way
 // around rule isolation (ADR 0029) a rule could call. A formula's error
 // that only describes a format (DateError, PgError, an app's own CsvError)
@@ -161,6 +162,23 @@ func checkFormulaErrors(files []*syntax.File, universe *types.Universe, packages
 		err  types.Type
 	}
 	var ruleErrors []ruleError
+	out := map[*syntax.File][]Diagnostic{}
+	// F3 (ADR 0151 §8): a rule's error is a type its callers can match on.
+	// A primitive one is a domain error not named yet, and if K6 compared
+	// it, every formula's string error would collide with it.
+	addRule := func(f *syntax.File, name string, ret syntax.Type, at lexer.Pos) {
+		e := errorOf(f, ret)
+		if e == nil {
+			return
+		}
+		if p, primitive := e.(types.Primitive); primitive {
+			out[f] = append(out[f], Diagnostic{Rule: "F3", At: at, Msg: fmt.Sprintf(
+				"%s fails with %s, and a rule's error is a type its callers can match on, not a %s: declare an enum for the ways this decision fails (`enum NoteError { Blank(id: string) }`) and return one of its variants (ADR 0151 §8)",
+				name, p, p)})
+			return
+		}
+		ruleErrors = append(ruleErrors, ruleError{name, e})
+	}
 	for _, f := range files {
 		if f == nil || f.Tests || len(f.Decls) == 0 {
 			continue
@@ -169,23 +187,18 @@ func checkFormulaErrors(files []*syntax.File, universe *types.Universe, packages
 		if !ok {
 			continue
 		}
-		if e := errorOf(f, r.ReturnType); e != nil {
-			ruleErrors = append(ruleErrors, ruleError{r.Name, e})
-		}
+		addRule(f, "rule "+r.Name, r.ReturnType, r.Start)
 		if f.Private != nil {
 			for _, m := range f.Private.Members {
 				if h, ok := m.(*syntax.HelperDecl); ok {
-					if e := errorOf(f, h.ReturnType); e != nil {
-						ruleErrors = append(ruleErrors, ruleError{r.Name + "'s helper " + h.Name, e})
-					}
+					addRule(f, "rule "+r.Name+"'s helper "+h.Name, h.ReturnType, h.Start)
 				}
 			}
 		}
 	}
 	if len(ruleErrors) == 0 {
-		return nil
+		return out
 	}
-	out := map[*syntax.File][]Diagnostic{}
 	check := func(f *syntax.File, name string, ret syntax.Type, at lexer.Pos) {
 		e := errorOf(f, ret)
 		if e == nil {
@@ -194,7 +207,7 @@ func checkFormulaErrors(files []*syntax.File, universe *types.Universe, packages
 		for _, re := range ruleErrors {
 			if types.Equal(e, re.err) {
 				out[f] = append(out[f], Diagnostic{Rule: "K6", At: at, Msg: fmt.Sprintf(
-					"%s fails with %s, which is what rule %s fails with: a formula that fails the way a rule fails is a decision every rule could call, around rule isolation. Check it in the rule, or have the activity pass the answer in; a formula's own error describes a format, not a decision (ADR 0151 §7)",
+					"%s fails with %s, which is what %s fails with: a formula that fails the way a rule fails is a decision every rule could call, around rule isolation. Check it in the rule, or have the activity pass the answer in; a formula's own error describes a format, not a decision (ADR 0151 §7)",
 					name, e, re.rule)})
 				return
 			}

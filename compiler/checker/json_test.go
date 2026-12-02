@@ -53,7 +53,7 @@ func TestJsonDecodeRefusals(t *testing.T) {
 		{"no ?", `rule r(body: bytes) -> Event {
     return json.decode(body);
 }`, "A1", "add `?`"},
-		{"wrong error type", `rule r(body: bytes) -> Result<Event, string> {
+		{"wrong error type", `conversion r(body: bytes) -> Result<Event, string> {
     return json.decode(body);
 }`, "A1", "Result<Event, JsonError>"},
 		{"wrong input", `rule r(n: int) -> Result<Event, JsonError> {
