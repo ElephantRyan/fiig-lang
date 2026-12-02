@@ -58,7 +58,7 @@ type mathCase struct {
 func runMathCases(t *testing.T, cases []mathCase) {
 	t.Helper()
 	for _, c := range cases {
-		src := "rule r(" + c.params + ") -> " + c.result + " {\n    return " + c.expr + "\n}"
+		src := "rule r(" + c.params + ") -> " + c.result + " {\n    return " + c.expr + ";\n}"
 		checkClean(t, src)
 		got, fault := runEach(t, src, "r", c.args)
 		switch {

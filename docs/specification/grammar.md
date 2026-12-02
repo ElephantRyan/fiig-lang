@@ -148,8 +148,8 @@ its `}`. Lists in `( )`, `[ ]`, and `< >`, and an inline record type,
 keep `,` between items. **A comma is always followed by another item**
 (ADR 0147): one before `)`, `]`, `}`, or `>` is a syntax error, in every
 comma list, and `fiig fmt` removes it. A declaration's head (`requires`, `idempotent`,
-`consumes`, `produces`, `when`) is not an item. Until ADR 0142 §5's second
-step, the parser also accepts an item or alternative without one.
+`consumes`, `produces`, `when`) is not an item. Leaving out an item's `;`
+or an alternative's `,` is a syntax error that names it (ADR 0142 §5).
 
 A package's version is never written at the import site — it lives in
 that package's manifest (ADR 0032, `compiler/manifest`), not in source.
@@ -304,9 +304,9 @@ wire-single  ::= 'wire' identifier ':' type 'from'
                  'by' qualified-name 'else' qualified-name ';'                              // ADR 0137 §1, §2, ADR 0141; U1-U9
 ```
 
-`config` (for a group) and `principal` (for a single wire) are ADR 0143's
-old spellings, and `or` between sources is ADR 0140's. They parse until ADR
-0142 §5's second step, and `fiig fmt -w` rewrites them. A request source
+`config` (for a group) and `principal` (for a single wire) were ADR 0143's
+old spellings, and `or` between sources was ADR 0140's. Each is now an
+error that names `wire` or `??` (ADR 0142 §5). A request source
 (`cookie`, `header`, another wire) is a single wire's, and a process or run
 source (`env`, `setting`, `startup`) a group's field; anything else is U10.
 With `scheme "Bearer"`, the runtime strips the scheme (matched without
@@ -566,7 +566,7 @@ program can't declare any of the three names (K2).
 ## 5. Statements and expressions
 
 ```ebnf
-block ::= '{' { statement [ ';' ] } '}'                               -- ADR 0142 §1: `;` ends a statement; optional until §5 step 2
+block ::= '{' { statement [ ';' ] } '}'                               -- ADR 0142 §1: the `;` is required, except after a statement that ends in `}`
 
 statement ::= binding
             | if-statement
@@ -581,11 +581,11 @@ statement ::= binding
 
 binding         ::= identifier [ ':' type ] '=' value         -- ADR 0053: typed form declares a reassignable local
 value           ::= expression | match-statement               -- ADR 0142 §2: a whole match as the value; its arms are values, or blocks ending in `return`
-if-statement    ::= 'if' expression block { 'else' 'if' expression block } [ 'else' block ]
-for-statement   ::= [ identifier ':' ] 'for' ( for-head | '(' for-head ')' ) block   -- ADR 0142 §4: parenthesised; bare until §5 step 2
+if-statement    ::= 'if' '(' expression ')' block { 'else' 'if' '(' expression ')' block } [ 'else' block ]   -- ADR 0142 §4
+for-statement   ::= [ identifier ':' ] 'for' '(' for-head ')' block            -- ADR 0142 §4
 for-head        ::= loop-name [ ',' loop-name ] 'in' expression   -- ADR 0053; two names over a Map, ADR 0065 §7
 loop-name       ::= identifier | '_'
-while-statement ::= [ identifier ':' ] 'while' expression block                -- ADR 0059
+while-statement ::= [ identifier ':' ] 'while' '(' expression ')' block    -- ADR 0059, ADR 0142 §4
 break-statement ::= 'break' [ identifier ]                                   -- label on the same line
 continue-statement ::= 'continue' [ identifier ]
 return-statement::= 'return' [ value ]
@@ -596,7 +596,7 @@ declared with a type; a name declared without one is immutable, and
 reassigning it is an error (ADR 0053). Iteration in a `for` is over a
 `List<T>`, sequential, in list order. A `while` evaluates its `bool`
 condition before every iteration, including the first, and is legal in
-every declaration kind; `while true` is the infinite form (ADR 0059).
+every declaration kind; `while (true)` is the infinite form (ADR 0059).
 `break`, `continue` and labels apply to either loop. They may not cross a
 `concurrent` or `transaction` body.
 
@@ -607,37 +607,20 @@ in the corpus (`validate_new_customer.fiig`) is a single-sided guard with no
 (`docs/decisions/0013-if-else-chains.md`) but unattested, the same status as
 the comparison/boolean operators above.
 
-A block's final statement, if it's a bare `expression` or a
-`match-statement` rather than a `return-statement`, implicitly produces a
-value as the enclosing declaration's return value — `return expr` as the
-last statement is always equivalent, explicit sugar for the same thing,
-not a different mechanism. For a final `match-statement` specifically,
-each arm's own body is subject to this same rule recursively: an arm whose
-body is a bare expression produces that expression's value, and an arm
-whose body is a block applies the rule again to *that* block's own final
-statement — this is how `get_customer.fiig` and nearly every other gateway
-actually return their result, matching on a capability call and letting
-each arm produce the value directly, and is at least as common in the
-corpus as a bare final expression (narrowly missed in an earlier pass of
-this note, which only covered the latter). This reconciles two otherwise-
-inconsistent-looking corpus conventions: `read_customer.fiig` and
-`read_customer_with_retry.fiig` both write `return getCustomer(id)` /
-`return retry(...): getCustomer(id)` explicitly, while
-`retrieve_customers.fiig` and `summarize_customers.fiig` both end their
-block with a bare `concurrent(...): ...` and no `return` at all — both
-styles are legal under this rule, and this is a documentation
-clarification of already-attested behavior, not a new decision (no ADR
-needed). `if`/`else` as a final implicit-return position is *not* covered
-by this rule — unattested anywhere in the corpus, left unguessed rather
-than assumed symmetric with `match`. Whether a non-final bare expression statement (one that isn't the
-block's last statement) is ever meaningful — as opposed to being flagged by
-bug class F1 when its value is an unhandled `Result` — is a checker
-question, not addressed here.
+A value leaves a declaration only through `return` (ADR 0142 §2): a
+block's last statement is never its value. A declaration with a result
+type whose body can reach its end without `return` is an error, and a
+last bare expression or bare `match` gets a message naming the `return` it
+needs. A path ends with `return` when it is a `return`, an `if` whose
+every branch (with an `else`) ends with one, a `match` whose every arm is
+a block ending with one, a `transaction` block whose body does, or a
+`while (true)` with no `break`. `return match (x) { ... }` keeps a final
+match's short arms, which are values.
 
 ### Match
 
 ```ebnf
-match-statement ::= 'match' expression '{' match-arm { ',' match-arm } '}'   -- ADR 0145 §2
+match-statement ::= 'match' '(' expression ')' '{' match-arm { ',' match-arm } '}'   -- ADR 0142 §4, ADR 0145 §2
 match-arm       ::= pattern '->' ( expression | block )
 pattern         ::= '_' | qualified-name [ '(' [ pattern { ',' pattern } ] ')' ]
                   | literal-pattern | binary-pattern
@@ -686,8 +669,8 @@ whichever order the arms are in, as `None` never does. Attested:
 ```ebnf
 expression      ::= default-expression
 default-expression ::= or-expression { '??' or-expression }      -- ADR 0142 §3: a default for `T | None`; beside `&&`/`||` it needs parentheses
-or-expression   ::= and-expression { ( '||' | 'or' ) and-expression }   -- `||` is bool only; `or` until §5 step 2
-and-expression  ::= comparison { ( '&&' | 'and' ) comparison }
+or-expression   ::= and-expression { '||' and-expression }   -- `||` is bool only
+and-expression  ::= comparison { '&&' comparison }
 comparison      ::= additive [ comparison-op additive ] [ '?' ]
 comparison-op   ::= '==' | '!=' | '<' | '<=' | '>' | '>='
 additive        ::= multiplicative { ( '+' | '-' ) multiplicative }
@@ -696,7 +679,7 @@ unary           ::= '-' unary | postfix-expression
 postfix-expression ::= primary { '.' field-name | '(' [ arguments ] ')' }
 arguments  ::= argument { ',' argument }
 argument   ::= [ field-name ':' ] expression
-primary    ::= identifier | literal | list-literal | map-literal | sorted-expr | list-form | '(' expression ')' | ( '!' | 'not' ) primary
+primary    ::= identifier | literal | list-literal | map-literal | sorted-expr | list-form | '(' expression ')' | '!' postfix-expression
 literal    ::= string-literal | integer-literal | float-literal
 list-literal ::= '[' [ expression { ',' expression } ] ']'
 map-literal  ::= '[' ':' ']' | '[' expression ':' expression { ',' expression ':' expression } ']'
@@ -743,12 +726,14 @@ binary-expr  ::= '<<' [ expression ':' encoding { ',' expression ':' encoding } 
   before `fiig.http` (ADR 0074). A qualified type whose alias no `use`
   line of the file binds (`reply: http.Reply` without `use fiig.http`) is
   an unresolved type.
-- `not` and unary `-` are the only unary operators. `not` wraps a bare
-  `primary` only, not a full `postfix-expression` (`validate_new_customer.fiig`,
-  `reserve_inventory.fiig`); unary `-` wraps a full `unary` so it binds
+- `!` and unary `-` are the only unary operators. `!` wraps a whole
+  `postfix-expression`, so `!input.email.contains("@")` is
+  `!(input.email.contains("@"))`; unary `-` wraps a full `unary` so it binds
   looser than postfix access/calls but tighter than `*`/`/`/`%`
   (`docs/decisions/0019-arithmetic-operators.md`) — `-a.b` is `-(a.b)`, not
   `(-a).b`.
+- `not`, `and` and `or` stay reserved, and each is an error that names its
+  replacement: `!`, `&&`, and `||` or `??` (ADR 0142 §3, §5).
 - Arithmetic (`+ - * / %`, ADR 0019) applies to `int`, to `float` (ADR
   0048 §2.2), and to `decimal` (ADR 0064), never to two different ones, and
   is never overloadable — attested by
@@ -781,11 +766,8 @@ binary-expr  ::= '<<' [ expression ':' encoding { ',' expression ':' encoding } 
   (`1.50`); a computed constant takes the smallest one (`2.5`).
   Precedence is the universal convention (`*`/`/`/`%` tighter than `+`/`-`,
   both tighter than comparison), deliberately unoriginal rather than a
-  guess. Comparison and boolean operators
-  (`docs/decisions/0011-comparison-and-boolean-operators.md`) are decided but
-  still otherwise unattested beyond `if` conditions — the precedence below
-  `not` (comparison > `and` > `or`) remains a first-cut guess, not validated
-  against a real example.
+  guess. Below them come comparison, then `&&`, then `||`, then `??`
+  (ADR 0142 §3).
 - Comparison operands (ADR 0052): `==` and `!=` take two operands of one
   type (M2), where one side being assignable to the other counts, so
   `x == None` is legal for `x: T | None`; an `int` and a `float` are two

@@ -155,12 +155,12 @@ func TestFormatPreservesTrailingComment(t *testing.T) {
 // written as its value.
 func TestFormatPreservesTrailingCommentOnCallReturnInMatchArm(t *testing.T) {
 	src := `enum E {
-    A(x: int)
+    A(x: int),
     B(x: int)
 }
 workflow w(x: int) -> int {
     return match (x) {
-        A(y) -> { return f(y); } // first
+        A(y) -> { return f(y); }, // first
         B(y) -> { return g(y); } // second
     }
 }
@@ -351,8 +351,8 @@ func TestFormatPrivateBlock(t *testing.T) {
 func TestFormatListLiteral(t *testing.T) {
 	long := `"aaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbb", "cccccccccccccccccccc", "dddddddddddddddddddd"`
 	src := "rule r() -> List<string> {\n" +
-		"  short = [ 1,2, ]\n" +
-		"  return [" + long + "]\n" +
+		"  short = [ 1,2, ];\n" +
+		"  return [" + long + "];\n" +
 		"}\n"
 	want := "rule r() -> List<string> {\n" +
 		"    short = [1, 2];\n" +

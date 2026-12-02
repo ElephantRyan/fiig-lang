@@ -162,7 +162,7 @@ func TestWireConstantsAreChecked(t *testing.T) {
 		{`HttpResponse(status: 200, cookies: [Cookie(name: "__Host-sid", value: "v", domain: "example.com")])`, "W2", "__Host- prefix, which browsers refuse with a domain"},
 	}
 	for _, c := range cases {
-		src := "conversion respond(user: User) -> HttpResponse<User> {\n    return " + c.build + "\n}"
+		src := "conversion respond(user: User) -> HttpResponse<User> {\n    return " + c.build + ";\n}"
 		wantDiag(t, checkSrc(t, responseModels, src), c.rule, c.fragment)
 	}
 	// What the checker can't see is the adapter's to refuse (§6), so a

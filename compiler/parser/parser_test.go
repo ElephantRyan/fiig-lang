@@ -316,10 +316,10 @@ rule r() -> string {
 // has no `.*` form. The parser recovers by keeping the path before it, so
 // the declaration after the import still parses.
 func TestWildcardImportIsAParseError(t *testing.T) {
-	f, errs := Parse(`use standard.time.*
+	f, errs := Parse(`use standard.time.*;
 
 rule r(moment: time.Instant) -> string {
-    return "instant"
+    return "instant";
 }`)
 	if len(errs) != 1 || errs[0].Rule != "G2" || errs[0].At.Line != 1 || errs[0].At.Column != 19 {
 		t.Fatalf("errs = %+v, want one G2 at 1:19", errs)
@@ -495,7 +495,7 @@ func TestParseUnionTypeAndRecordType(t *testing.T) {
 		t.Fatalf("Type = %#v", md.Fields[0].Type)
 	}
 
-	f2 := mustParse(t, `rule r(input: { id: OrderId, total: Money }) -> string { return "x" }`)
+	f2 := mustParse(t, `rule r(input: { id: OrderId, total: Money }) -> string { return "x"; }`)
 	rd := f2.Decls[0].(*syntax.RuleDecl)
 	rec, ok := rd.Params[0].Type.(*syntax.RecordType)
 	if !ok || len(rec.Fields) != 2 {
@@ -619,11 +619,11 @@ rule r(input: Thing) -> int {
 func TestSecondPublicDeclIsAParseError(t *testing.T) {
 	f, errs := Parse(`
 model ShippingAddress {
-    line1: string
+    line1: string;
 }
 
 model BillingAddress {
-    line1: string
+    line1: string;
 }`)
 	if len(errs) != 1 || errs[0].Rule != "G1" || errs[0].At.Line != 6 {
 		t.Fatalf("want one second-public-declaration error at line 6, got %v", errs)
@@ -671,7 +671,7 @@ private {
 func TestPrivateBlockStructuralErrors(t *testing.T) {
 	cases := []struct{ name, src, want string }{
 		{"after a model", `model M {
-    x: int
+    x: int;
 }
 private {
 }
@@ -679,11 +679,11 @@ private {
 		{"before the public decl", `private {
 }
 rule r() -> int {
-    return 1
+    return 1;
 }
 `, "must follow"},
 		{"twice", `rule r() -> int {
-    return 1
+    return 1;
 }
 private {
 }
@@ -700,16 +700,16 @@ rule s() -> int {
 }
 `, "second public declaration"},
 		{"kind keyword on a helper", `rule r() -> int {
-    return 1
+    return 1;
 }
 private {
     rule h() -> int {
-        return 2
+        return 2;
     }
 }
 `, "no kind keyword"},
 		{"enum member", `rule r() -> int {
-    return 1
+    return 1;
 }
 private {
     enum E {
@@ -926,7 +926,7 @@ func TestParseConfigDecl(t *testing.T) {
 	if _, errs := Parse("wire C {\n    a: int\n}"); len(errs) == 0 || !strings.Contains(errs[0].Msg, "expected `from env \"NAME\"`") {
 		t.Fatalf("missing from env: %v", errs)
 	}
-	if _, errs := Parse("wire C {\n    a: int from env \"A${x}\"\n}"); len(errs) == 0 {
+	if _, errs := Parse("wire C {\n    a: int from env \"A${x}\";\n}"); len(errs) == 0 {
 		t.Fatal("interpolated variable name parsed")
 	}
 	// config is reserved only where a declaration starts.
@@ -959,8 +959,8 @@ func TestKeywordsAsFieldNames(t *testing.T) {
 		t.Fatalf("payload = %+v", v.Fields)
 	}
 	for _, src := range []string{
-		"rule r(limit: int) -> int {\n    return 1\n}",
-		"rule r(x: int) -> int {\n    in: int = x\n    return in\n}",
+		"rule r(limit: int) -> int {\n    return 1;\n}",
+		"rule r(x: int) -> int {\n    in: int = x;\n    return in;\n}",
 	} {
 		if _, errs := Parse(src); len(errs) == 0 {
 			t.Errorf("parsed %q", src)
@@ -993,8 +993,8 @@ func TestFromJsonName(t *testing.T) {
 		t.Fatalf("payload = %+v", v.Fields)
 	}
 	for _, src := range []string{
-		"model M {\n    a: string from json \"\"\n}",
-		"model M {\n    a: string from json \"${x}\"\n}",
+		"model M {\n    a: string from json \"\";\n}",
+		"model M {\n    a: string from json \"${x}\";\n}",
 		"rule r(x: {a: int from json \"b\"}) -> int {\n    return 1\n}",
 	} {
 		if _, errs := Parse(src); len(errs) == 0 {

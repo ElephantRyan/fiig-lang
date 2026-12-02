@@ -87,7 +87,7 @@ func TestConstantsAreEvaluatedExactly(t *testing.T) {
 		{"-0.0", "float", syntax.Const{Float: true, F: 0}},
 	}
 	for _, c := range cases {
-		f := mustParse(t, "rule r() -> "+c.typ+" {\n    return "+c.expr+"\n}\n")
+		f := mustParse(t, "rule r() -> "+c.typ+" {\n    return "+c.expr+";\n}\n")
 		if diags := Check([]*syntax.File{f}, nil); len(diags) != 0 {
 			t.Fatalf("%s: diags = %v", c.expr, diags)
 		}
@@ -116,7 +116,7 @@ func TestFloatEqualityIsM1(t *testing.T) {
 		{"a: float | None, b: float | None", "a == b", "cannot compare float | None with =="},
 	}
 	for _, c := range cases {
-		diags := checkSrc(t, money, order, shape, "rule r("+c.params+") -> bool {\n    return "+c.expr+"\n}")
+		diags := checkSrc(t, money, order, shape, "rule r("+c.params+") -> bool {\n    return "+c.expr+";\n}")
 		wantDiag(t, diags, "M1", c.fragment)
 	}
 	// Comparing a specific non-float field is the fix the message offers.

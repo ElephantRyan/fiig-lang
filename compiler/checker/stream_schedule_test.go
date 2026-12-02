@@ -54,9 +54,9 @@ func TestScheduleRouteBugClasses(t *testing.T) {
 		{"never fires", `cron "0 0 31 2 *" -> refreshRates() { _ -> done }`, "I5", "never fires"},
 		{"wrong parameter", `every "1h" -> badJob(name: string) { _ -> done }`, "I6", "takes nothing, or one int"},
 		{"argument missing", `every "1h" -> purgeSessions() { _ -> done }`, "I6", "takes 1 parameter(s), and the route gives 0"},
-		{"no mapping", `every "1h" -> refreshRates()`, "I7", "has no mapping"},
+		{"no mapping", `every "1h" -> refreshRates();`, "I7", "has no mapping"},
 		{"missing variant", `every "1h" -> refreshRates() {
-            Ok(_) -> done
+            Ok(_) -> done,
             Err(RefreshError.Stale) -> halt
         }`, "I7", "Err(Unreachable)"},
 	}

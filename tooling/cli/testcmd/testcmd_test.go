@@ -484,7 +484,7 @@ func TestAFakeIsTheEnvSourceOfASetting(t *testing.T) {
 `,
 		"test/cfg/Abs.fiig": `test anAdminSavesOverTheDeploymentAndGoesBack {
     fake Abs {
-        url: "https://env.test"
+        url: "https://env.test";
     }
     expect url() == "https://env.test";
     expect source("abs.url") == SettingSource.Deployment;
@@ -498,7 +498,7 @@ func TestAFakeIsTheEnvSourceOfASetting(t *testing.T) {
 
 test anEnvFirstFieldRefusesTheSave {
     fake Abs {
-        token: "env-token"
+        token: "env-token";
     }
     expect save("abs.token", "saved") is Err(SettingError.SetByDeployment);
     expect token() == "env-token";
@@ -507,7 +507,7 @@ test anEnvFirstFieldRefusesTheSave {
 
 test aFakeOfNoneIsAnUnsetVariable {
     fake Abs {
-        url: None
+        url: None;
     }
     expect source("abs.url") == SettingSource.Unset;
     expect save("abs.url", "https://saved.test") is Ok(_);
@@ -516,7 +516,7 @@ test aFakeOfNoneIsAnUnsetVariable {
 
 test aHardSettingSavedWaitsForARestart {
     fake Abs {
-        workers: 2
+        workers: 2;
     }
     expect workers() == 2;
     expect source("abs.workers") == SettingSource.Deployment;

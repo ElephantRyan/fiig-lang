@@ -44,25 +44,6 @@ type Parser struct {
 	// keywordNames is each keyword this file named something with, which
 	// expectName already reported; a later use reads as that name.
 	keywordNames map[string]bool
-	// missing is each place an item's `;` or an alternative's `,` was left
-	// out (ADR 0145), for the migration and for ADR 0142 §5's second step.
-	missing []Missing
-}
-
-// Missing is a separator ADR 0145 asks for that the source leaves out: Sep
-// (";" or ",") belongs at At, the end of the token before it. The last
-// alternative before its `}` takes none (ADR 0147), so it is never missing.
-type Missing struct {
-	At  lexer.Pos
-	Sep string
-}
-
-// MissingSeparators parses src and returns the separators ADR 0145 asks
-// for that it leaves out.
-func MissingSeparators(src string) []Missing {
-	p := New(lexer.New(src).AllTokens())
-	p.parseFile()
-	return p.missing
 }
 
 func New(toks []lexer.Token) *Parser {
@@ -287,8 +268,8 @@ func (p *Parser) errorRule(at lexer.Pos, rule, format string, args ...any) {
 // ---- file, imports, declarations -----------------------------------------
 
 // endItem takes the `;` that ends an item (ADR 0145 §1): an import, a
-// field, a wire, an interface member, a route. Until ADR 0142 §5's second
-// step retires the old form, an item may also end without one.
+// field, a wire, an interface member, a route. One that ends in `}` takes
+// none.
 func (p *Parser) endItem() {
 	if p.at(lexer.Semicolon) {
 		p.advance()
@@ -298,13 +279,13 @@ func (p *Parser) endItem() {
 		return
 	}
 	if prev := p.peek(-1); prev.Kind != lexer.RBrace {
-		p.missing = append(p.missing, Missing{At: prev.End, Sep: ";"})
+		p.errorf(prev.End, "expected `;`: an import, a field, a wire, or a route ends with `;` (ADR 0145 §1)")
 	}
 }
 
 // endAlternative takes the `,` after an alternative (ADR 0145 §2): an enum
 // variant or an arm. The last has none (ADR 0147; trailingCommas reports
-// one), and until ADR 0142 §5's second step, any may leave it out.
+// one).
 func (p *Parser) endAlternative() {
 	if p.at(lexer.Comma) {
 		p.advance()
@@ -313,7 +294,7 @@ func (p *Parser) endAlternative() {
 	if p.pos == 0 || p.at(lexer.RBrace) {
 		return
 	}
-	p.missing = append(p.missing, Missing{At: p.peek(-1).End, Sep: ","})
+	p.errorf(p.peek(-1).End, "expected `,`: enum variants and arms are separated by `,` (ADR 0145 §2)")
 }
 
 func (p *Parser) parseFile() *syntax.File {
@@ -569,8 +550,8 @@ func (p *Parser) parseApplicationDecl() *syntax.ApplicationDecl {
 }
 
 // parseServeBlock parses `serve [role] { alias.adapter ... }`: a role is a name
-// before the brace, and the adapters follow one after another, separated by
-// whitespace or commas.
+// before the brace, and the adapters follow one after another, each ending
+// with `;` (ADR 0145 §1).
 func (p *Parser) parseServeBlock() *syntax.ServeBlock {
 	start := p.advance().Start // 'serve'
 	b := &syntax.ServeBlock{}
@@ -589,9 +570,9 @@ func (p *Parser) parseServeBlock() *syntax.ServeBlock {
 				path = append(path, p.expectPathSegment().Text)
 			}
 			b.Adapters = append(b.Adapters, &syntax.AdapterRef{Span: syntax.Span{Start: refStart, End: p.cur().Start}, Path: path})
-			// `;` (ADR 0145 §1); `,` is the old form.
+			// `;` (ADR 0145 §1); `,` was the old form.
 			if p.at(lexer.Comma) {
-				p.advance()
+				p.errorf(p.advance().Start, "an adapter in a serve block ends with `;`, not `,` (ADR 0145 §1)")
 			} else {
 				p.endItem()
 			}
@@ -704,12 +685,13 @@ func (p *Parser) parseModelDecl() *syntax.ModelDecl {
 // contextual here only, as `from` and `env` are in a route argument.
 func (p *Parser) parseConfigDecl() *syntax.ConfigDecl {
 	kw := p.advance() // 'wire', or 'config' before ADR 0143
+	p.refuseOldWireKeyword(kw)
 	start := kw.Start
 	name := p.expectName()
 	var when syntax.Expr
 	if p.atContextual("when") {
 		p.advance()
-		when = p.parseExpression()
+		when = p.parseCondition("when")
 	}
 	p.expect(lexer.LBrace)
 	var fields []syntax.ConfigField
@@ -746,7 +728,7 @@ func (p *Parser) parseConfigField() syntax.ConfigField {
 	} else {
 		if p.atContextual("from") && p.peek(1).Kind == lexer.Ident && (p.peek(1).Text == "cookie" || p.peek(1).Text == "header") {
 			p.errorf(p.cur().Start, "[U10] field %s reads a %s, which belongs to one request, so it is a single wire with its refusal: `wire %s: Type from %s \"...\" by binder else refusal` (ADR 0143 §3)", name.Text, p.peek(1).Text, name.Text, p.peek(1).Text)
-			for !p.at(lexer.EOF) && p.cur().Start.Line == start.Line {
+			for !p.at(lexer.EOF) && !p.at(lexer.Semicolon) && p.cur().Start.Line == start.Line {
 				p.advance()
 			}
 			f.Span = syntax.Span{Start: start, End: p.cur().Start}
@@ -793,11 +775,13 @@ func (p *Parser) parseConfigSources(f *syntax.ConfigField) {
 				f.OnRestart = true
 			}
 		}
-		// `??` joins sources (ADR 0143 §7); `or`, ADR 0140's spelling,
-		// parses until ADR 0142 §5's second step.
+		// `??` joins sources (ADR 0143 §7); `or` was ADR 0140's spelling.
 		next := p.peek(1)
 		if !(p.at(lexer.QuestionQuestion) || p.at(lexer.KwOr)) || next.Kind != lexer.Ident || (next.Text != "env" && next.Text != "setting") {
 			return
+		}
+		if p.at(lexer.KwOr) {
+			p.errorf(p.cur().Start, "`or` between a config field's sources is now `??` (ADR 0143 §7)")
 		}
 		p.advance() // ?? or or
 	}
@@ -1115,9 +1099,7 @@ func (p *Parser) parseTestDecl() *syntax.TestDecl {
 			p.errorf(p.cur().Start, "unexpected token %s in statement", p.cur().Kind)
 			p.advance()
 		}
-		if p.at(lexer.Semicolon) { // ADR 0142 §1, as parseBlock
-			p.advance()
-		}
+		p.endStatement() // ADR 0142 §1, as parseBlock
 	}
 	end := p.expect(lexer.RBrace).End
 	d.Body = &syntax.Block{Span: syntax.Span{Start: bodyStart, End: end}, Stmts: stmts}
@@ -1244,8 +1226,17 @@ func (p *Parser) parseAdapterDecl() *syntax.AdapterDecl {
 
 // parsePrincipalRef parses `principal name`, `principal alias.name`, and
 // either with `as other` (ADR 0141 §2).
+// refuseOldWireKeyword reports `config` and `principal`, the spellings
+// ADR 0143 §5 replaced with `wire`.
+func (p *Parser) refuseOldWireKeyword(kw lexer.Token) {
+	if kw.Text == "config" || kw.Text == "principal" {
+		p.errorf(kw.Start, "`%s` is now `wire` (ADR 0143 §5)", kw.Text)
+	}
+}
+
 func (p *Parser) parsePrincipalRef() *syntax.PrincipalRef {
 	kw := p.advance() // wire, or principal before ADR 0143
+	p.refuseOldWireKeyword(kw)
 	start := kw.Start
 	ref := &syntax.PrincipalRef{Keyword: kw.Text, Path: []string{p.expectName().Text}}
 	for p.at(lexer.Dot) {
@@ -1265,6 +1256,7 @@ func (p *Parser) parsePrincipalRef() *syntax.PrincipalRef {
 // another (ADR 0137 §1, §2). `by` is contextual; `else` is a keyword.
 func (p *Parser) parsePrincipal() *syntax.PrincipalDecl {
 	kw := p.advance() // wire, or principal before ADR 0143
+	p.refuseOldWireKeyword(kw)
 	start := kw.Start
 	pr := &syntax.PrincipalDecl{Keyword: kw.Text, Name: p.expectName().Text}
 	p.expect(lexer.Colon)
@@ -1284,7 +1276,7 @@ func (p *Parser) parsePrincipal() *syntax.PrincipalDecl {
 			source := p.advance().Text
 			p.parseStringLit()
 			p.errorf(pr.Start, "[U10] wire %s reads %s, which is a field of a grouped wire: `wire Name { %s: Type from %s \"...\"; }`; a single wire is read from a cookie, a header, or another wire (ADR 0143 §3)", pr.Name, source, pr.Name, source)
-			for !p.at(lexer.EOF) && p.cur().Start.Line == start.Line {
+			for !p.at(lexer.EOF) && !p.at(lexer.Semicolon) && p.cur().Start.Line == start.Line {
 				p.advance()
 			}
 			pr.Span = syntax.Span{Start: start, End: p.cur().Start}
@@ -1868,6 +1860,8 @@ func (p *Parser) parseQualifiedName() []string {
 
 func (p *Parser) parseBlock() *syntax.Block {
 	start := p.expect(lexer.LBrace).Start
+	mark := len(p.errors)
+	defer p.settleStatementEnds(mark)
 	var stmts []syntax.Stmt
 	for !p.at(lexer.RBrace) && !p.at(lexer.EOF) {
 		before := p.pos
@@ -1876,14 +1870,71 @@ func (p *Parser) parseBlock() *syntax.Block {
 			p.errorf(p.cur().Start, "unexpected token %s in statement", p.cur().Kind)
 			p.advance()
 		}
-		// ADR 0142 §1: a statement ends with `;`. Until the old form is
-		// retired (§5), it may also end without one.
-		if p.at(lexer.Semicolon) {
-			p.advance()
-		}
+		p.endStatement()
 	}
 	end := p.expect(lexer.RBrace).End
 	return &syntax.Block{Span: syntax.Span{Start: start, End: end}, Stmts: stmts}
+}
+
+// endStatement takes the `;` that ends a statement (ADR 0142 §1). A
+// statement that ends in `}` takes none: an `if`, a loop, a `match`, or a
+// `return` or binding whose value is a `match`.
+func (p *Parser) endStatement() {
+	if p.at(lexer.Semicolon) {
+		p.advance()
+		return
+	}
+	if prev := p.peek(-1); prev.Kind != lexer.RBrace {
+		p.errorf(prev.End, missingSemicolon)
+	}
+}
+
+const missingSemicolon = "a statement ends with `;` (ADR 0142 §1)"
+
+// settleStatementEnds drops a missing `;` reported since mark on a line
+// that has another error: `c = b & b` stops the statement at `&`, and the
+// hint there says what was meant, so the `;` before it is noise. A line
+// keeps at most one missing `;`.
+func (p *Parser) settleStatementEnds(mark int) {
+	var kept []Error
+	for i, e := range p.errors {
+		if i >= mark && e.Msg == missingSemicolon && p.lineHasOtherError(mark, i, e.At.Line) {
+			continue
+		}
+		kept = append(kept, e)
+	}
+	p.errors = kept
+}
+
+// lineHasOtherError is whether an error in p.errors[mark:] other than the
+// one at self is on line: any error that isn't a missing `;`, or an
+// earlier missing `;`.
+func (p *Parser) lineHasOtherError(mark, self, line int) bool {
+	for j := mark; j < len(p.errors); j++ {
+		o := p.errors[j]
+		if j == self || o.At.Line != line {
+			continue
+		}
+		if o.Msg != missingSemicolon || j < self {
+			return true
+		}
+	}
+	return false
+}
+
+// parseCondition is the head of an `if`, `while`, or `match`, the whole of
+// it in parentheses (ADR 0142 §4): `if (x > 0) {`.
+func (p *Parser) parseCondition(keyword string) syntax.Expr {
+	if !p.at(lexer.LParen) {
+		p.errorf(p.cur().Start, "`%s` takes its condition in parentheses: `%s (x) { ... }` (ADR 0142 §4)", keyword, keyword)
+		return p.parseExpression()
+	}
+	e := p.parseExpression()
+	if _, ok := e.(*syntax.ParenExpr); !ok {
+		at, _ := exprBounds(e)
+		p.errorf(at, "put the whole of the `%s`'s condition in one pair of parentheses (ADR 0142 §4)", keyword)
+	}
+	return e
 }
 
 func (p *Parser) parseStatement() syntax.Stmt {
@@ -1987,11 +2038,12 @@ func (p *Parser) parseTypedBinding() *syntax.Binding {
 // which is the label when there is one.
 func (p *Parser) parseForStmt(label string, start lexer.Pos) *syntax.ForStmt {
 	p.expect(lexer.KwFor)
-	// ADR 0142 §4: the head is parenthesised, `for (x in xs)`. Until the
-	// old form is retired (§5), it may also be bare.
+	// ADR 0142 §4: the head is parenthesised, `for (x in xs)`.
 	parens := p.at(lexer.LParen)
 	if parens {
 		p.advance()
+	} else {
+		p.errorf(p.cur().Start, "a `for` takes its head in parentheses: `for (x in xs) { ... }` (ADR 0142 §4)")
 	}
 	name := p.loopName()
 	value := ""
@@ -2022,7 +2074,7 @@ func (p *Parser) loopName() string {
 // consumed by the caller (ADR 0059).
 func (p *Parser) parseWhileStmt(label string, start lexer.Pos) *syntax.WhileStmt {
 	p.expect(lexer.KwWhile)
-	cond := p.parseExpression()
+	cond := p.parseCondition("while")
 	body := p.parseBlock()
 	return &syntax.WhileStmt{Span: syntax.Span{Start: start, End: body.End}, Label: label, Cond: cond, Body: body}
 }
@@ -2051,14 +2103,14 @@ func (p *Parser) parseContinueStmt() *syntax.ContinueStmt {
 
 func (p *Parser) parseIfStmt() *syntax.IfStmt {
 	start := p.advance().Start // 'if'
-	cond := p.parseExpression()
+	cond := p.parseCondition("if")
 	then := p.parseBlock()
 	stmt := &syntax.IfStmt{Cond: cond, Then: then}
 	for p.at(lexer.KwElse) {
 		p.advance()
 		if p.at(lexer.KwIf) {
 			p.advance()
-			c := p.parseExpression()
+			c := p.parseCondition("if")
 			b := p.parseBlock()
 			stmt.ElseIfs = append(stmt.ElseIfs, syntax.ElseIf{Cond: c, Then: b})
 			continue
@@ -2091,7 +2143,7 @@ func (p *Parser) parseValue() syntax.Expr {
 
 func (p *Parser) parseMatchStmt() *syntax.MatchStmt {
 	start := p.advance().Start // 'match'
-	subject := p.parseExpression()
+	subject := p.parseCondition("match")
 	p.expect(lexer.LBrace)
 	var arms []syntax.MatchArm
 	for !p.at(lexer.RBrace) && !p.at(lexer.EOF) {
@@ -2300,10 +2352,14 @@ func logicSpelling(b *syntax.BinaryExpr) string {
 	return string(b.Op)
 }
 
-// parseOr is `||`, or the older `or` (ADR 0142 §3).
+// parseOr is `||` (ADR 0142 §3). The older `or` is reported, naming both
+// its replacements, and read as `||` so its error stands alone.
 func (p *Parser) parseOr() syntax.Expr {
 	left := p.parseAnd()
 	for p.at(lexer.KwOr) || p.at(lexer.OrOr) {
+		if p.at(lexer.KwOr) {
+			p.errorf(p.cur().Start, "`or` is now `||`, or `??` for a default when the left side may be None (ADR 0142 §3)")
+		}
 		symbol := p.advance().Kind == lexer.OrOr
 		right := p.parseAnd()
 		left = binaryExpr(syntax.OpOr, left, right)
@@ -2312,10 +2368,13 @@ func (p *Parser) parseOr() syntax.Expr {
 	return left
 }
 
-// parseAnd is `&&`, or the older `and` (ADR 0142 §3).
+// parseAnd is `&&` (ADR 0142 §3); the older `and` is reported.
 func (p *Parser) parseAnd() syntax.Expr {
 	left := p.parseComparison()
 	for p.at(lexer.KwAnd) || p.at(lexer.AndAnd) {
+		if p.at(lexer.KwAnd) {
+			p.errorf(p.cur().Start, "`and` is now `&&` (ADR 0142 §3)")
+		}
 		symbol := p.advance().Kind == lexer.AndAnd
 		right := p.parseComparison()
 		left = binaryExpr(syntax.OpAnd, left, right)
@@ -2501,6 +2560,9 @@ func (p *Parser) parsePrimary() syntax.Expr {
 		// — postfix access/calls bind tighter than `not`, same as every
 		// other prefix operator in this grammar (parseUnary's own doc
 		// comment makes the identical point for unary `-`).
+		if p.at(lexer.KwNot) {
+			p.errorf(p.cur().Start, "`not` is now `!` (ADR 0142 §3)")
+		}
 		bang := p.advance().Kind == lexer.Bang
 		operand := p.parsePostfix()
 		return &syntax.NotExpr{Span: syntax.Span{Start: start, End: p.cur().Start}, Operand: operand, Bang: bang}

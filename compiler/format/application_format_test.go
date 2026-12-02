@@ -23,7 +23,7 @@ func TestFormatApplication(t *testing.T) {
 		"        sync.syncSchedule;\n" +
 		"    }\n" +
 		"}\n"
-	src := "use t.app.ratings;\nuse t.app.sync;\n\napplication   MyApp{\n serve web{ ratings.ratingsApi, ratings.adminApi; }\n  serve worker {\n sync.syncSchedule;\n}\n}"
+	src := "use t.app.ratings;\nuse t.app.sync;\n\napplication   MyApp{\n serve web{ ratings.ratingsApi; ratings.adminApi; }\n  serve worker {\n sync.syncSchedule;\n}\n}"
 	got, errs := Format(src)
 	if len(errs) > 0 || got != want {
 		t.Fatalf("got:\n%s\nerrs: %v", got, errs)
@@ -38,7 +38,7 @@ func TestFormatApplication(t *testing.T) {
 }
 
 func TestApplicationParses(t *testing.T) {
-	f, errs := parser.Parse("use t.app.ratings;\n\napplication MyApp {\n    serve web {\n        ratings.ratingsApi, healthApi;\n    }\n    serve {\n    }\n}\n")
+	f, errs := parser.Parse("use t.app.ratings;\n\napplication MyApp {\n    serve web {\n        ratings.ratingsApi; healthApi;\n    }\n    serve {\n    }\n}\n")
 	if len(errs) > 0 {
 		t.Fatal(errs)
 	}

@@ -8,12 +8,12 @@ import (
 // A construct other languages have and fiig leaves out is one error that says
 // what to write, not a cascade (docs/improvement-ideas.md B3).
 func TestALeftOutConstructIsOneErrorThatSaysWhatToWrite(t *testing.T) {
-	rule := func(body string) string { return "rule r(a: int, b: bool) -> int {\n" + body + "\n    return 1\n}" }
+	rule := func(body string) string { return "rule r(a: int, b: bool) -> int {\n" + body + "\n    return 1;\n}" }
 	cases := []struct{ name, src, fragment string }{
 		{"&", rule("    c = b & b"), "write `&&`"},
-		{"++", rule("    n: int = 0\n    n++"), "write `n = n + 1`"},
-		{"--", rule("    n: int = 0\n    n--"), "write `n = n - 1`"},
-		{"+=", rule("    n: int = 0\n    n += 1"), "no compound assignment"},
+		{"++", rule("    n: int = 0;\n    n++"), "write `n = n + 1`"},
+		{"--", rule("    n: int = 0;\n    n--"), "write `n = n - 1`"},
+		{"+=", rule("    n: int = 0;\n    n += 1"), "no compound assignment"},
 		{"=>", rule("    c = [1].map(x => x + 1)"), "there are no lambdas"},
 		{"ternary", rule("    c = a > 1 ? 2 : 3"), "there is no `cond ? a : b`"},
 		{"map literal", rule("    m = {\"a\": 1}"), "[\"a\": 1, \"b\": 2]"},

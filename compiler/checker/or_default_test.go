@@ -29,14 +29,14 @@ func TestOrDefaultChecks(t *testing.T) {
 
 func TestOrDefaultMisuse(t *testing.T) {
 	cases := []struct{ body, rule, fragment string }{
-		{`x: string = input.note or 0`, "A1", ""},
-		{`x: string = input.note or input.count`, "A1", "the default after `or` is int | None, expected string"},
-		{`x: string = input.alias or false`, "A1", "the default after `or` is bool, expected string"},
-		{`x: string = input.alias or input.note`, "A1", "expected string"},
-		{`x: bool = 1 or true`, "A1", "expected bool (or `T | None`"},
+		{`x: string = input.note ?? 0`, "A1", ""},
+		{`x: string = input.note ?? input.count`, "A1", "the default after `??` is int | None, expected string"},
+		{`x: string = input.alias ?? false`, "A1", "the default after `??` is bool, expected string"},
+		{`x: string = input.alias ?? input.note`, "A1", "expected string"},
+		{`x: bool = 1 || true`, "A1", "got int, expected bool"},
 	}
 	for _, c := range cases {
-		src := "rule r(input: Input) -> int {\n    " + c.body + "\n    return 0\n}"
+		src := "rule r(input: Input) -> int {\n    " + c.body + ";\n    return 0;\n}"
 		wantDiag(t, checkSrc(t, src, orModel), c.rule, c.fragment)
 	}
 }

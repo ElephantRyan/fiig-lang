@@ -45,7 +45,7 @@ func TestListQueryMisuse(t *testing.T) {
 // so a bare call does nothing.
 func TestDiscardedMethodResultIsA13(t *testing.T) {
 	for _, stmt := range []string{"xs.sorted()", "xs.first()", "name.isBlank()", "name.utf8()"} {
-		src := "rule r(xs: List<int>, name: string) -> int {\n    " + stmt + "\n    return 0\n}"
+		src := "rule r(xs: List<int>, name: string) -> int {\n    " + stmt + ";\n    return 0;\n}"
 		wantDiag(t, checkSrc(t, src), "A13", "methods return a new value and change nothing")
 	}
 }

@@ -10,5 +10,5 @@ use standard.time.*; // rejected: parse error G2
 // walk of examples/ sees standard.time's real Instant
 // (examples/standard-time/models/instant.fiig); G2 is this file's point.
 rule describeInstant(moment: Instant) -> string {
-    return "instant"
+    return "instant";
 }

@@ -40,7 +40,7 @@ func TestListFormsCheck(t *testing.T) {
 
 func TestListFormsMisuse(t *testing.T) {
 	rule := func(body string) string {
-		return "rule r(ratings: List<Rating>) -> int {\n    " + body + "\n    return 0\n}"
+		return "rule r(ratings: List<Rating>) -> int {\n    " + body + ";\n    return 0;\n}"
 	}
 	cases := []struct{ src, rule, fragment string }{
 		{rule("x = filter(r in ratings): r.score"), "A1", "a filter body must be bool, got int"},
@@ -53,7 +53,7 @@ func TestListFormsMisuse(t *testing.T) {
 		{rule("filter(r in ratings): r.recommended"), "A13", "the result of filter(...) is discarded"},
 		{rule("x = sorted(r in ratings, descending): r.score"), "A1", "`descending` now follows the key"},
 		{rule("x = sorted(r in ratings): r.score then r.note"), "M3", "decide where None goes"},
-		{rule("m: Map<string, int> = [:];\n    x = m.atOr(\"a\", \"none\");"), "A1", ""},
+		{rule("m: Map<string, int> = [:];\n    x = m.atOr(\"a\", \"none\")"), "A1", ""},
 	}
 	for _, c := range cases {
 		wantDiag(t, checkSrc(t, c.src, ratingModel), c.rule, c.fragment)

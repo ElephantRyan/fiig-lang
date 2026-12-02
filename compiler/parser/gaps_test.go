@@ -15,28 +15,28 @@ func TestPatternLiteralAndArmStatementAreOneError(t *testing.T) {
 		// a decimal stay refused, in one error.
 		"float in a pattern": {`rule r(x: Result<float, Failure>) -> int {
     return match (x) {
-        Ok(1.5) -> 1
+        Ok(1.5) -> 1,
         _ -> 0
     }
 }
 `, "a pattern can't hold a float or decimal literal (1.5)"},
 		"string with an interpolation": {`rule r(x: string) -> int {
     return match (x) {
-        "a${x}" -> 1
+        "a${x}" -> 1,
         _ -> 0
     }
 }
 `, "a string pattern can't interpolate"},
 		"expect after an arrow": {`test t {
     match (found) {
-        None -> expect false
+        None -> expect false,
         seen -> expect seen == 1
     }
 }
 `, "`expect` is a statement, and an arm takes an expression or a block"},
 		"return after an arrow": {`rule r(x: int | None) -> int {
     return match (x) {
-        None -> return 0
+        None -> return 0,
         n -> n
     }
 }
@@ -68,7 +68,7 @@ func TestPrivateBlockInACapabilityGroupIsOneError(t *testing.T) {
 	helper := `private {
     okBody(request: http.Request) -> Result<bytes, ApiError> {
         return match (HttpClient.send(request)) {
-            Err(failure) -> Err(ApiError.Down)
+            Err(failure) -> Err(ApiError.Down),
             Ok(reply) -> Ok(reply.body)
         }
     }
@@ -99,7 +99,7 @@ func indent(s string) string {
 // GAPS G20: `is` inside an expression is one error.
 func TestIsInAnExpressionIsOneError(t *testing.T) {
 	f, errs := Parse(`rule r(users: List<User>) -> int {
-    return count(u in users): u.email is not None
+    return count(u in users): u.email is not None;
 }
 `)
 	if len(errs) != 1 || !strings.Contains(errs[0].Msg, "`is` takes a pattern only in `expect x is Pattern`") {
@@ -115,7 +115,7 @@ func TestIsInAnExpressionIsOneError(t *testing.T) {
 
 // GAPS G33: a keyword where a name goes is one error saying so.
 func TestKeywordAsANameIsOneError(t *testing.T) {
-	_, errs := Parse("workflow page(limit: int) -> int {\n    return limit\n}\n")
+	_, errs := Parse("workflow page(limit: int) -> int {\n    return limit;\n}\n")
 	if len(errs) == 0 || !strings.Contains(errs[0].Msg, "`limit` is a keyword") {
 		t.Fatalf("want a keyword error first, got %v", errs)
 	}

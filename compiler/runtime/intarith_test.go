@@ -68,7 +68,7 @@ func TestOverflowFaultNamesOperatorAndPosition(t *testing.T) {
 // as one constant (ADR 0048 §2.4).
 func TestMinIntLiteralIsLegal(t *testing.T) {
 	for _, lit := range []string{"-9223372036854775808", "-0x8000000000000000"} {
-		src := "rule lowest() -> int {\n    return " + lit + "\n}\n"
+		src := "rule lowest() -> int {\n    return " + lit + ";\n}\n"
 		if v, fault := run(t, src, "lowest", nil); fault != nil || v != Int(math.MinInt64) {
 			t.Errorf("%s = %v, %v; want MinInt64", lit, v, fault)
 		}

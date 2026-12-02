@@ -69,7 +69,7 @@ func TestListMethods(t *testing.T) {
 
 func TestListAtAndSliceOutOfRangeFault(t *testing.T) {
 	for _, call := range []string{"xs.at(3)", "xs.at(-1)", "xs.slice(2, 1)", "xs.slice(0, 4)"} {
-		src := "rule probe(xs: List<int>) -> int {\n    x = " + call + "\n    return 0\n}\n"
+		src := "rule probe(xs: List<int>) -> int {\n    x = " + call + ";\n    return 0;\n}\n"
 		xs := List{Elems: []Value{Int(1), Int(2), Int(3)}}
 		if _, fault := run(t, src, "probe", map[string]Value{"xs": xs}); fault == nil || !strings.Contains(fault.Message, "out of range") {
 			t.Errorf("%s: fault %v, want out of range", call, fault)

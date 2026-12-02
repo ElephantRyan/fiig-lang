@@ -69,14 +69,14 @@ func TestStreamRouteBugClasses(t *testing.T) {
 		{"key text can't carry", `source "orders" group "intake" from earliest key lines -> placeOrder(order: OrderPlaced) { _ -> ack }`, "I1", `key "lines" is List<string>`},
 		{"key is a float", `source "orders" group "intake" from earliest key weight -> placeOrder(order: OrderPlaced) { _ -> ack }`, "I1", `a float is never a key`},
 		{"key on bytes", `source "raw" group "intake" from earliest key id -> placeRaw(payload: bytes) { _ -> ack }`, "I1", "has no fields, so the route has no key"},
-		{"no mapping", `source "orders" group "intake" from earliest key orderId -> placeOrder(order: OrderPlaced)`, "I2", "has no mapping"},
+		{"no mapping", `source "orders" group "intake" from earliest key orderId -> placeOrder(order: OrderPlaced);`, "I2", "has no mapping"},
 		{"missing variant", `source "orders" group "intake" from earliest key orderId -> placeOrder(order: OrderPlaced) {
-            Ok(_) -> ack
+            Ok(_) -> ack,
             Err(OrderError.Invalid(_)) -> halt
         }`, "I2", "doesn't say what happens to Err(OutOfStock)"},
 		{"missing Ok", `source "orders" group "intake" from earliest key orderId -> placeOrder(order: OrderPlaced) { Err(_) -> halt }`, "I2", "doesn't say what happens to Ok"},
 		{"no attempts", `source "orders" group "intake" from earliest key orderId -> placeOrder(order: OrderPlaced) {
-            Ok(_) -> ack
+            Ok(_) -> ack,
             Err(_) -> retry(attempts: 0)
         }`, "I2", "the limit is at least 1"},
 		{"two arguments", `source "orders" group "intake" from earliest key orderId -> placeOrder(order: OrderPlaced, extra: int) { _ -> ack }`, "I3", "binds exactly one argument"},

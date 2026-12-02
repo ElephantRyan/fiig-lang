@@ -223,7 +223,7 @@ func Grammar() rule {
 				// `wire` is contextual too (ADR 0143): at the top level, and
 				// at the start of an adapter body line, before the wire's
 				// name or the one an adapter names. `principal` is its old
-				// spelling, which parses until ADR 0142 §5's second step.
+				// spelling, an error since ADR 0142 §5's second step.
 				// `wire(...)` is a call, not matched here: a name follows.
 				rule{
 					"match":    `^\s*(wire|principal)\s+(` + ident + `)`,

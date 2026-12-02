@@ -39,7 +39,7 @@ func TestLocalEffectsOutsideTheShellAreB10(t *testing.T) {
 
 func TestRequiringALocalEffectIsP8(t *testing.T) {
 	for _, name := range []string{"Clock", "Random"} {
-		src := "gateway g() -> string\n    requires " + name + "\n{\n    return \"x\"\n}"
+		src := "gateway g() -> string\n    requires " + name + "\n{\n    return \"x\";\n}"
 		wantDiag(t, checkSrc(t, src), "P8", "requires "+name+", which is a local effect")
 	}
 }

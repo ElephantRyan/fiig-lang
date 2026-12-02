@@ -7,16 +7,15 @@ import (
 	"fiig-lang/compiler/parser"
 )
 
-// ADR 0143 §7, with ADR 0142 §5's first step: `config`, `principal` and
-// `or` between sources still parse, and the formatter writes `wire` and
-// `??`.
+// ADR 0143: the formatter writes each kind of wire, and `??` between a
+// field's sources.
 func TestFormatWritesWire(t *testing.T) {
 	cases := []struct{ old, want string }{
-		{"config Abs {\n    url: string | None from env \"ABS_URL\" or setting \"abs.url\";\n}\n",
+		{"wire   Abs {\n  url: string | None from env \"ABS_URL\"   ??   setting \"abs.url\";\n}",
 			"wire Abs {\n    url: string | None from env \"ABS_URL\" ?? setting \"abs.url\";\n}\n"},
-		{"principal me: Identity from cookie \"sid\" by signedIn else refused;\n",
+		{"wire me : Identity from cookie \"sid\" by signedIn else refused;",
 			"wire me: Identity from cookie \"sid\" by signedIn else refused;\n"},
-		{"adapter http api {\n    principal sessions.me;\n\n    GET \"/x\" -> x(me) {\n        _ -> 200\n    }\n}\n",
+		{"adapter http api {\n wire sessions.me;\n\n    GET \"/x\" -> x(me) {\n        _ -> 200\n    }\n}\n",
 			"adapter http api {\n    wire sessions.me;\n\n    GET \"/x\" -> x(me) {\n        _ -> 200\n    }\n}\n"},
 	}
 	for _, c := range cases {
@@ -33,8 +32,8 @@ func TestFormatWritesWire(t *testing.T) {
 // source a grouped wire's field (U10).
 func TestASourceInTheWrongShapeIsU10(t *testing.T) {
 	for _, src := range []string{
-		"wire Abs {\n    me: Identity from cookie \"sid\"\n}",
-		"wire url: string from env \"ABS_URL\" by x else y",
+		"wire Abs {\n    me: Identity from cookie \"sid\";\n}",
+		"wire url: string from env \"ABS_URL\" by x else y;",
 	} {
 		_, errs := parser.Parse(src)
 		if len(errs) != 1 || !strings.Contains(errs[0].Msg, "U10") {
@@ -62,9 +61,9 @@ func TestFormatWritesAWireScheme(t *testing.T) {
 // ADR 0144 §5: `scheme` off a header, or a scheme other than Bearer, is U11.
 func TestASchemeOffAHeaderIsU11(t *testing.T) {
 	for _, src := range []string{
-		"wire me: Identity from cookie \"sid\" scheme \"Bearer\" by x else y",
-		"wire admin: Admin from me scheme \"Bearer\" by x else y",
-		"wire peer: Peer from header \"Authorization\" scheme \"Basic\" by x else y",
+		"wire me: Identity from cookie \"sid\" scheme \"Bearer\" by x else y;",
+		"wire admin: Admin from me scheme \"Bearer\" by x else y;",
+		"wire peer: Peer from header \"Authorization\" scheme \"Basic\" by x else y;",
 	} {
 		_, errs := parser.Parse(src)
 		if len(errs) != 1 || !strings.Contains(errs[0].Msg, "U11") {

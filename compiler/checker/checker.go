@@ -1373,6 +1373,9 @@ func (c *checker) checkCallable(params []syntax.Param, retType syntax.Type, body
 		saved := c.tryTarget
 		c.tryTarget = ret
 		c.checkBlock(body, ret, env, true)
+		if retType != nil {
+			c.checkEnds(body, "function")
+		}
 		c.tryTarget = saved
 	}
 	return ret

@@ -27,7 +27,7 @@ func TestFormatBase64URLFields(t *testing.T) {
 		"enum Upload {\n" +
 		"    Sent(body: bytes from json base64url)\n" +
 		"}\n"
-	got, errs := Format("model Message {\n  raw:bytes   from json  base64url\n    data : bytes from json \"raw_data\"  base64url\n}\nenum Upload {\n Sent(body: bytes from json base64url)\n}")
+	got, errs := Format("model Message {\n  raw:bytes   from json  base64url;\n    data : bytes from json \"raw_data\"  base64url;\n}\nenum Upload {\n Sent(body: bytes from json base64url)\n}")
 	if len(errs) > 0 {
 		t.Fatalf("format errors: %v", errs)
 	}

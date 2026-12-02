@@ -1,7 +1,8 @@
 # ADR 0143: A Wire Is a Value the Runtime Fills From Outside the Program
 
 Status: Accepted (2026-11-21; the owner approved it). Written in ADR 0142's
-syntax (§7). Step 1 implemented 2026-11-21, with ADR 0142's step 1; see
+syntax (§7). Step 1 implemented 2026-11-21, with ADR 0142's step 1, and
+step 2 (the old keywords as errors) 2026-12-02, with ADR 0142's; see
 Implementation notes.
 Date: 2026-11-21
 Supersedes: the `principal` keyword of ADR 0137 and ADR 0141, and the

@@ -67,7 +67,7 @@ func TestConfigDeclarationsAreV1(t *testing.T) {
 		{`port: int from env "MY-PORT"`, "V1", "isn't an environment variable name"},
 	}
 	for _, c := range cases {
-		wantDiag(t, checkSrc(t, "wire Settings {\n    "+c.field+"\n}"), c.rule, c.fragment)
+		wantDiag(t, checkSrc(t, "wire Settings {\n    "+c.field+";\n}"), c.rule, c.fragment)
 	}
 	wantDiag(t, checkSrc(t, "wire Settings {\n    a: int from env \"A\";\n    a: int from env \"B\";\n}"), "V1", `declares field "a" twice`)
 	wantDiag(t, checkSrc(t, "wire settings {\n    a: int from env \"A\";\n}"), "N1", `wire "settings" must be capitalized`)

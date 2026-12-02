@@ -10,14 +10,14 @@ import (
 func TestIfOrMatchAsAValueIsOneError(t *testing.T) {
 	cases := map[string]string{
 		"if in a binding": `rule pick(a: int, b: int) -> int {
-    larger = if (a > b) { a } else { b };
+    larger = if (a > b) { a; } else { b; };
     return larger;
 }
 `,
 		"if in a match arm": `rule newest(seen: int | None, updatedAt: int) -> int {
     return match (seen) {
-        None -> updatedAt
-        seen -> if (updatedAt > seen) { updatedAt } else { seen }
+        None -> updatedAt,
+        seen -> if (updatedAt > seen) { updatedAt; } else { seen; }
     }
 }
 `,
@@ -25,9 +25,9 @@ func TestIfOrMatchAsAValueIsOneError(t *testing.T) {
 		// inside another expression it may not.
 		"match in an argument": `rule pick(a: int | None) -> int {
     return math.max(1, match (a) {
-        None -> 0
+        None -> 0,
         n -> n
-    })
+    });
 }
 `,
 	}

@@ -18,28 +18,30 @@ gateway chargeOrder(order: string, amount: kernel.Money) -> Result<Charge, Charg
             timeoutMillis: 5000
         )
     );
-    match (sent) {
+    return match (sent) {
         Err(_) -> Err(ChargeError.Unavailable(detail: "Payments is unreachable")),
         Ok(reply) -> {
             if (reply.status == 200) {
                 receipt: Result<Charge, JsonError> = json.decode(reply.body);
-                match (receipt) {
+                return match (receipt) {
                     Ok(charge) -> Ok(charge),
                     Err(_) -> Err(
                         ChargeError.Unavailable(detail: "Payments' receipt didn't decode")
                     )
                 }
-            } else if (reply.status == 422) {
+            }
+
+            if (reply.status == 422) {
                 refusal: Result<ChargeError, JsonError> = json.decode(reply.body);
-                match (refusal) {
+                return match (refusal) {
                     Ok(error) -> Err(error),
                     Err(_) -> Err(
                         ChargeError.Unavailable(detail: "Payments' refusal didn't decode")
                     )
                 }
-            } else {
-                Err(ChargeError.Unavailable(detail: "Payments answered ${reply.status}"));
             }
+
+            return Err(ChargeError.Unavailable(detail: "Payments answered ${reply.status}"));
         }
     }
 }

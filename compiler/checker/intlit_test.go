@@ -31,7 +31,7 @@ func TestIntLiteralOutOfRangeIsAnError(t *testing.T) {
 		{"1e19", true},
 	}
 	for _, c := range cases {
-		f := mustParse(t, "rule r() -> int {\n    return "+c.expr+"\n}\n")
+		f := mustParse(t, "rule r() -> int {\n    return "+c.expr+";\n}\n")
 		diags := Check([]*syntax.File{f}, nil)
 		got := len(diags) == 1 && strings.Contains(diags[0].Msg, "does not fit in int")
 		if c.bad != got || (!c.bad && len(diags) != 0) {

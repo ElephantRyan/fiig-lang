@@ -36,7 +36,7 @@ func queriesOf(t *testing.T, sqls ...string) []schemacheck.Query {
 	var files []*syntax.File
 	var paths []string
 	for i, q := range sqls {
-		f, errs := parser.Parse("gateway g" + string(rune('a'+i)) + "() -> int\n    requires Database\n{\n    return Database.execute(\"" + q + "\")\n}")
+		f, errs := parser.Parse("gateway g" + string(rune('a'+i)) + "() -> int\n    requires Database\n{\n    return Database.execute(\"" + q + "\");\n}")
 		if len(errs) > 0 {
 			t.Fatal(errs)
 		}

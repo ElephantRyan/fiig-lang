@@ -76,7 +76,7 @@ func TestMathConstantsAreUntyped(t *testing.T) {
 		{"math.maxInt", "float", syntax.Const{Float: true, F: 9223372036854775807}},
 	}
 	for _, c := range cases {
-		f := mustParse(t, "rule r() -> "+c.typ+" {\n    return "+c.expr+"\n}\n")
+		f := mustParse(t, "rule r() -> "+c.typ+" {\n    return "+c.expr+";\n}\n")
 		if diags := Check([]*syntax.File{f}, nil); len(diags) != 0 {
 			t.Fatalf("%s: diags = %v", c.expr, diags)
 		}

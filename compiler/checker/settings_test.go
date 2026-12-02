@@ -25,7 +25,7 @@ func TestSettingFieldsCheck(t *testing.T) {
 		t.Fatalf("a soft and a hard setting, and a save: %v", diags)
 	}
 	config := func(field string) []Diagnostic {
-		return checkSrc(t, "wire Other {\n    "+field+"\n}")
+		return checkSrc(t, "wire Other {\n    "+field+";\n}")
 	}
 	cases := []struct{ field, fragment string }{
 		{`port: int from setting "server.port"`, "is `| None` or has a default"},
@@ -77,7 +77,7 @@ func TestSettingSourcesFormatAsWritten(t *testing.T) {
 	if got != settingsConfig+"\n" {
 		t.Fatalf("formatted:\n%s", got)
 	}
-	_, errs = parser.Parse("wire X {\n    a: string | None from env \"A\" ?? env \"B\"\n}")
+	_, errs = parser.Parse("wire X {\n    a: string | None from env \"A\" ?? env \"B\";\n}")
 	if len(errs) == 0 {
 		t.Fatal("two env sources parsed")
 	}

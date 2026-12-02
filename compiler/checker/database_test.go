@@ -55,7 +55,7 @@ func TestDatabaseRowsTakeTheirTypeFromContext(t *testing.T) {
     return match (row) {
         None -> {
             return 0;
-        }
+        },
         found -> {
             return found.id.length();
         }
@@ -102,11 +102,11 @@ func TestDatabaseMisuse(t *testing.T) {
     return 0;`, "Q3", "it is List<int>"},
 		{`    sql = "DELETE FROM shipments";
     return Database.execute(sql);`, "Q1", "must be a string literal"},
-		{`    return Database.execute("DELETE FROM shipments WHERE id = ${id}")`, "Q1", "no ${...}"},
-		{`    return Database.execute("DELETE FROM shipments WHERE id = ?", [id])`, "Q2", "List<string>"},
-		{`    return Database.execute("DELETE FROM shipments WHERE id = ?", id: id)`, "", "positional"},
-		{`    return Database.delete("shipments")`, "K1", `Database has no operation "delete"`},
-		{`    return EmailSender.send(id)`, "P7", "may not use EmailSender"},
+		{`    return Database.execute("DELETE FROM shipments WHERE id = ${id}");`, "Q1", "no ${...}"},
+		{`    return Database.execute("DELETE FROM shipments WHERE id = ?", [id]);`, "Q2", "List<string>"},
+		{`    return Database.execute("DELETE FROM shipments WHERE id = ?", id: id);`, "", "positional"},
+		{`    return Database.delete("shipments");`, "K1", `Database has no operation "delete"`},
+		{`    return EmailSender.send(id);`, "P7", "may not use EmailSender"},
 		{`    row: Twins | None = Database.queryOne("SELECT user_id FROM twins");
     return 0;`, "Q3", "fields userId and user_id would read the same column"},
 	}
@@ -140,7 +140,7 @@ func TestDatabaseBindsScalarsEnumsAndNone(t *testing.T) {
 func TestNativeCapabilitiesOutsideGatewaysAreB10(t *testing.T) {
 	for _, kind := range []string{"rule", "activity", "conversion"} {
 		src := kind + ` k(id: string) -> int {
-    return Database.execute("DELETE FROM t WHERE id = ?", id)
+    return Database.execute("DELETE FROM t WHERE id = ?", id);
 }`
 		wantDiag(t, checkSrc(t, src), "B10", "Database.execute")
 	}
@@ -163,10 +163,10 @@ func TestDatabaseConflictsOptInByContext(t *testing.T) {
     return match (inserted) {
         Ok(n) -> {
             return n;
-        }
+        },
         Err(DatabaseConflict.Unique(constraint)) -> {
             return 0;
-        }
+        },
         Err(other) -> {
             return -1;
         }

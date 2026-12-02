@@ -51,18 +51,28 @@ func TestTheNewStatementSyntaxParses(t *testing.T) {
 	}
 }
 
-// The old forms still parse during step 1, and `f()??x` is a default
-// while `f()? ?? x` propagates first.
-func TestTheOldFormsStillParse(t *testing.T) {
-	for _, src := range []string{
-		"rule r(a: bool) -> bool {\n    return a && !a || a;\n}",
-		"rule r(xs: List<int>) -> int {\n    for (x in xs) {\n        return x;\n    }\n    return 0;\n}",
-		"rule r(n: int | None) -> int {\n    return n ?? 0;\n}",
+// Step 2 (§5): each old form is an error that names its replacement.
+func TestTheOldFormsAreErrors(t *testing.T) {
+	for src, want := range map[string]string{
+		"rule r(a: bool) -> bool {\n    x = 1\n    return a;\n}":                                             "a statement ends with `;`",
+		"rule r(a: bool, b: bool) -> bool {\n    return a and b;\n}":                                         "`and` is now `&&`",
+		"rule r(a: bool, b: bool) -> bool {\n    return a or b;\n}":                                          "`or` is now `||`, or `??`",
+		"rule r(a: bool) -> bool {\n    return not a;\n}":                                                    "`not` is now `!`",
+		"rule r(a: bool) -> int {\n    if a {\n        return 1;\n    }\n    return 0;\n}":                   "`if` takes its condition in parentheses",
+		"rule r(a: bool) -> int {\n    while a {\n        return 1;\n    }\n    return 0;\n}":                "`while` takes its condition in parentheses",
+		"rule r(a: bool) -> int {\n    return match a {\n        _ -> 1\n    }\n}":                           "`match` takes its condition in parentheses",
+		"rule r(xs: List<int>) -> int {\n    for x in xs {\n        return x;\n    }\n    return 0;\n}":      "a `for` takes its head in parentheses",
+		"rule r(a: bool, b: bool) -> int {\n    if (a) && (b) {\n        return 1;\n    }\n    return 0;\n}": "one pair of parentheses",
 	} {
-		if _, errs := Parse(src); len(errs) != 0 {
-			t.Errorf("%q: errs = %v", src, errs)
+		_, errs := Parse(src)
+		if len(errs) != 1 || !strings.Contains(errs[0].Msg, want) || !strings.Contains(errs[0].Msg, "ADR 0142") {
+			t.Errorf("%q: errs = %v, want one naming %q", src, errs, want)
 		}
 	}
+}
+
+// `f()??x` is a default, while `f()? ?? x` propagates first.
+func TestADefaultAfterATry(t *testing.T) {
 	f, errs := Parse("rule r(f: int) -> int {\n    a = f()??3;\n    b = f()? ?? 3;\n    return a;\n}")
 	if len(errs) != 0 {
 		t.Fatalf("errs = %v", errs)
@@ -81,7 +91,7 @@ func TestTheOldFormsStillParse(t *testing.T) {
 // `??` beside `&&` or `||` needs parentheses (ADR 0142 §3).
 func TestADefaultBesideLogicNeedsParentheses(t *testing.T) {
 	for _, body := range []string{"a ?? b || c", "a || b ?? c", "a && b ?? c"} {
-		_, errs := Parse("rule r(a: bool | None, b: bool, c: bool) -> bool {\n    return " + body + "\n}")
+		_, errs := Parse("rule r(a: bool | None, b: bool, c: bool) -> bool {\n    return " + body + ";\n}")
 		if len(errs) != 1 || !strings.Contains(errs[0].Msg, "needs parentheses") {
 			t.Errorf("%s: errs = %v", body, errs)
 		}

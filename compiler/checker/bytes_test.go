@@ -96,7 +96,7 @@ func TestSegmentErrorsAreA14(t *testing.T) {
 		"int literal as utf8": "<<7: utf8(1)>> -> 0",
 	}
 	for name, arm := range cases {
-		src := "conversion c(b: bytes, outside: int) -> int {\n    return match (b) {\n        " + arm + "\n        _ -> 0\n    }\n}\n"
+		src := "conversion c(b: bytes, outside: int) -> int {\n    return match (b) {\n        " + arm + ",\n        _ -> 0\n    }\n}\n"
 		got := rules(Check([]*syntax.File{mustParse(t, src)}, nil))
 		if got["A14"] != 1 {
 			t.Errorf("%s: want one A14, got %v", name, got)
@@ -110,7 +110,7 @@ func TestSegmentErrorsAreA14(t *testing.T) {
 		"misaligned build": "<<1: u4>>",
 	}
 	for name, e := range exprs {
-		src := "conversion c(b: bytes) -> bytes {\n    return " + e + "\n}\n"
+		src := "conversion c(b: bytes) -> bytes {\n    return " + e + ";\n}\n"
 		got := rules(Check([]*syntax.File{mustParse(t, src)}, nil))
 		if got["A14"] != 1 {
 			t.Errorf("%s: want one A14, got %v", name, got)

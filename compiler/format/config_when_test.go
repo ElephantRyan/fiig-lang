@@ -4,12 +4,12 @@ import "testing"
 
 // ADR 0122: a grouped wire's `when` is written after its name, and the
 // condition's spacing is the formatter's. It is parenthesised (ADR 0142
-// §4, ADR 0143 §7), and `config` is written `wire`.
+// §4, ADR 0143 §7).
 func TestFormatConfigWhen(t *testing.T) {
 	want := "wire Oidc when (SignInConfig.authMode != \"abs\" && Flags.on) {\n" +
 		"    issuer: string from env \"OIDC_ISSUER\";\n" +
 		"}\n"
-	got, errs := Format("config   Oidc  when (SignInConfig.authMode!=\"abs\"   &&   Flags.on) {\n  issuer:string from env \"OIDC_ISSUER\";\n}")
+	got, errs := Format("wire   Oidc  when (SignInConfig.authMode!=\"abs\"   &&   Flags.on) {\n  issuer:string from env \"OIDC_ISSUER\";\n}")
 	if len(errs) > 0 {
 		t.Fatalf("format errors: %v", errs)
 	}

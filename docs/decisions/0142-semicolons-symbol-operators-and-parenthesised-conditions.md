@@ -5,9 +5,9 @@ Step 1 (§5) done in fiig-lang: the new forms parse and run beside the
 old ones, `fiig fmt` writes only the new ones, and the standard library,
 the examples and the editors are rewritten. The rest of step 1 in
 fiig-lang followed the same day: the other lane's examples (a0c965b) and
-the fiig snippets in Go tests and docs (24dd642). Left for step 1:
-Hearsay (its owner's). Step 2, the old forms as errors, is not done: the
-checker still accepts `if a and b {` without `;` (audit, 2026-11-25).
+the fiig snippets in Go tests and docs (24dd642), and Hearsay, in its
+owner's lane. Step 2, the old forms as errors, implemented 2026-12-02 on
+alpha.4.2; see Implementation notes.
 Date: 2026-11-21
 Amends: ADR 0011 (boolean operators), ADR 0099 (`or` gives a default),
 ADR 0013 (`if`/`else` chains), ADR 0053 (`for`), ADR 0059 (`while`).
@@ -339,3 +339,32 @@ colour demo all change with step 1.
   separator too, probably `,` as in Rust.
 - **Freeing `not`, `and` and `or`** as identifiers, after a release with
   the old-form errors.
+
+## Implementation notes (2026-12-02): step 2
+
+Step 2's precondition held: `fiig fmt -l` reported nothing over fiig-lang's
+examples, libraries and standard library, or over a copy of Hearsay's
+backend, which then checked clean and passed its 116 tests on the strict
+parser.
+
+- **Parser.** Each old form is now an error that names its replacement: a
+  statement or item without `;`, an alternative without `,`, `and`, `or`,
+  `not`, a bare `if`, `else if`, `while`, `match` or `for` head, and
+  ADR 0143's `config`, `principal`, bare `when` and `or` between sources.
+  A condition must be one parenthesised expression: `if (a) && (b) {` is
+  refused too. A missing `;` on a line that has another error is dropped,
+  so `c = b & b` stays the one hint ADR 0142's hints give.
+- **Checker.** §2's "this function can end without returning a value" is
+  built: every path through a body with a result type ends with `return`
+  (`compiler/checker/returns.go`). A last bare expression or bare `match`
+  gets its own message naming the `return`. Reachability is structural: an
+  `if` with an `else`, a `match` whose arms are blocks, a `transaction`
+  block, and a `while (true)` with no `break`.
+- **What it found.** `examples/shop-orders-split`'s `chargeOrder` ended in a
+  bare `match` whose arm was an `if` chain of bare matches, which step 1's
+  formatter couldn't rewrite; its `else` branch's `Err(...);` was a dropped
+  statement, not a value. It now returns on every path.
+- **Not done here.** `fiig fmt`'s step-1 rewrite (the typed pass that told
+  each `or` apart) is now unreachable, since a file with an old form no
+  longer parses; it is removed separately. Freeing `not`, `and` and `or` as
+  names is still open (Open questions).

@@ -61,12 +61,12 @@ func TestStartupRouteOnceAndWithinCheck(t *testing.T) {
 func TestStartupRouteBugClasses(t *testing.T) {
 	cases := []struct{ name, route, rule, fragment string }{
 		{"workflow takes an argument", `run -> verifyNamed(bucket: string) { _ -> halt }`, "I9", "takes nothing"},
-		{"no mapping", `run -> verifyStorage()`, "I7", "has no mapping"},
+		{"no mapping", `run -> verifyStorage();`, "I7", "has no mapping"},
 		{"deadline is not a duration", `run within "soon" -> verifyStorage() { _ -> halt }`, "I10", "positive duration"},
 		{"deadline is zero", `run once within "0s" -> verifyStorage() { _ -> halt }`, "I10", "positive duration"},
 		{"deadline is negative", `run within "-5s" -> verifyStorage() { _ -> halt }`, "I10", "positive duration"},
 		{"missing variant", `run -> verifyStorage() {
-            Ok(_) -> proceed
+            Ok(_) -> proceed,
             Err(StorageError.Missing) -> halt
         }`, "I7", "Err(Unreachable)"},
 	}
@@ -111,7 +111,7 @@ func TestStartupConfigFieldChecks(t *testing.T) {
     }
 }`
 	config := func(field string) []Diagnostic {
-		return checkSrc(t, startupErrors, verifyStorage, adapter, "wire Health {\n    "+field+"\n}")
+		return checkSrc(t, startupErrors, verifyStorage, adapter, "wire Health {\n    "+field+";\n}")
 	}
 	if diags := config(`storageDown: bool from startup "Preflight.verifyStorage"`); len(diags) > 0 {
 		t.Errorf("a field naming a route: %v", diags)

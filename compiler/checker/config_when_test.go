@@ -20,14 +20,14 @@ const (
 func TestAConfigWhenIsChecked(t *testing.T) {
 	for _, when := range []string{
 		`SignInConfig.authMode != "abs"`,
-		`SignInConfig.authMode == "oidc" or SignInConfig.authMode == "both"`,
-		`not SignInConfig.mirror`,
-		`SignInConfig.mirror and SignInConfig.retries == 3`,
-		`(SignInConfig.authMode != "abs") and not SignInConfig.mirror`,
+		`SignInConfig.authMode == "oidc" || SignInConfig.authMode == "both"`,
+		`!SignInConfig.mirror`,
+		`SignInConfig.mirror && SignInConfig.retries == 3`,
+		`(SignInConfig.authMode != "abs") && !SignInConfig.mirror`,
 		`SignInConfig.flavour == Flavour.Spicy`,
 		`SignInConfig.mirror == true`,
 	} {
-		diags := checkSrc(t, signInConfig, flavourEnum, "wire Oidc when "+when+" {\n    issuer: string from env \"OIDC_ISSUER\"\n}")
+		diags := checkSrc(t, signInConfig, flavourEnum, "wire Oidc when ("+when+") {\n    issuer: string from env \"OIDC_ISSUER\";\n}")
 		if len(diags) != 0 {
 			t.Errorf("when %s: %v, want none", when, diags)
 		}
@@ -45,7 +45,7 @@ func TestAWhenOutsideTheSubsetIsV2(t *testing.T) {
 		{`Oidc.issuer == "x"`, "its own fields"},
 	}
 	for _, c := range cases {
-		wantDiag(t, checkSrc(t, signInConfig, flavourEnum, "wire Oidc when "+c.when+" {\n    issuer: string from env \"OIDC_ISSUER\"\n}"), "V2", c.fragment)
+		wantDiag(t, checkSrc(t, signInConfig, flavourEnum, "wire Oidc when ("+c.when+") {\n    issuer: string from env \"OIDC_ISSUER\";\n}"), "V2", c.fragment)
 	}
 }
 

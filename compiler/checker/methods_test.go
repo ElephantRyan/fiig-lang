@@ -62,8 +62,8 @@ func TestMethodNotInTableIsK1(t *testing.T) {
 }
 `)
 		f := mustParse(t, `rule r(name: string, customer: Customer, xs: List<int>, maybe: string | None) -> bool {
-    x = `+call+`
-    return true
+    x = `+call+`;
+    return true;
 }
 `)
 		diags := Check([]*syntax.File{customer, f}, nil)

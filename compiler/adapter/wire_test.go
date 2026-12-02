@@ -94,7 +94,7 @@ func TestTheAdapterRefusesWhatHTTPCantCarry(t *testing.T) {
 		// ADR 0128: the cause is in the server's log, not in the reply.
 		var logged []string
 		h := Observer{Logf: func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }}.
-			Wrap(handlerFor(t, wireProgram("conversion respond(user: User) -> HttpResponse<User> {\n    return "+c.build+"\n}")...))
+			Wrap(handlerFor(t, wireProgram("conversion respond(user: User) -> HttpResponse<User> {\n    return "+c.build+";\n}")...))
 		code, hdr, body := serve(h, httptest.NewRequest(http.MethodPost, "/login/ada", nil))
 		if code != 500 || strings.Contains(body, c.fault) || !strings.Contains(strings.Join(logged, "\n"), c.fault) || len(hdr.Values("Set-Cookie")) != 0 {
 			t.Errorf("%s: got %d %q, logged %q, want a bare 500 and %q in the log", c.build, code, body, logged, c.fault)

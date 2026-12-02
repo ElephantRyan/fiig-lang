@@ -1,44 +1,41 @@
 package parser
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
-// ADR 0145: items take `;` and alternatives `,`. Until ADR 0142 §5's
-// second step both forms parse, and MissingSeparators says where the old
-// form left one out.
+// ADR 0145: items take `;` and alternatives `,`. Since ADR 0142 §5's
+// second step, leaving one out is an error at the end of the token before
+// it.
 func TestItemAndAlternativeSeparators(t *testing.T) {
 	newForm := "use acme.payments;\n\n" +
 		"enum Region { US, EU, APAC }\n"
 	if _, errs := Parse(newForm); len(errs) > 0 {
 		t.Fatalf("new form: %v", errs)
 	}
-	if m := MissingSeparators(newForm); len(m) != 0 {
-		t.Errorf("new form reports missing separators: %v", m)
-	}
 
 	oldForm := "use acme.payments\n\n" +
 		"enum Region {\n    US\n    EU\n}\n"
-	if _, errs := Parse(oldForm); len(errs) > 0 {
-		t.Fatalf("old form: %v", errs)
-	}
-	got := MissingSeparators(oldForm)
+	_, errs := Parse(oldForm)
 	want := []struct {
 		line, col int
-		sep       string
-	}{{1, 18, ";"}, {4, 7, ","}}
-	if len(got) != len(want) {
-		t.Fatalf("missing = %v, want %d", got, len(want))
+		text      string
+	}{{1, 18, "expected `;`"}, {4, 7, "expected `,`"}}
+	if len(errs) != len(want) {
+		t.Fatalf("errs = %v, want %d", errs, len(want))
 	}
 	for i, w := range want {
-		g := got[i]
-		if g.At.Line != w.line || g.At.Column != w.col || g.Sep != w.sep {
-			t.Errorf("missing[%d] = %+v, want %+v", i, g, w)
+		e := errs[i]
+		if e.At.Line != w.line || e.At.Column != w.col || !strings.Contains(e.Msg, w.text) {
+			t.Errorf("errs[%d] = %v, want %q at %d:%d", i, e, w.text, w.line, w.col)
 		}
 	}
 
 	// A route with a response mapping, a block arm, and a declaration end
 	// in `}`, and ask for nothing after it.
 	braced := "adapter http api {\n    GET \"/a\" -> a() produces \"application/json\" {\n        Ok(x) -> 200 x\n    }\n}\n"
-	if m := MissingSeparators(braced); len(m) != 0 {
-		t.Errorf("braced: %v", m)
+	if _, errs := Parse(braced); len(errs) != 0 {
+		t.Errorf("braced: %v", errs)
 	}
 }
