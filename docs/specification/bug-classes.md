@@ -1,8 +1,9 @@
 # Bug-class catalog
 
-Status: Milestone 0 complete (23/25 attested at close); 26/28 now, as
-Milestone 2+ work adds entries beyond Milestone 0's original pass — catalog
-stays open as new bug classes are identified in later milestones
+Status: Milestone 0 complete (23/25 attested at close). As of 2026-12-02
+the catalog numbers 119 classes: 117 attested, A5 deferred, and K3 withdrawn
+(ADR 0151). The catalog stays open as later milestones identify new bug
+classes.
 
 Delivers Milestone 0's last outstanding item (`fiig-lang.md` §5: "A catalog
 of bug classes the compiler must reject"). Built by walking every "must/
@@ -341,5 +342,6 @@ A9 was added afterward, during Milestone 2 itself rather than Milestone 0's
 original pass — it comes from `fiig-lang.md`'s Milestone 2 deliverable list
 (line 286), not a §3 "must/cannot" statement the way every other entry here
 does, since exhaustiveness is a property of having sum types at all, not a
-rule a §3 principle asserts. The catalog stands at 25/26 as a result, now
-only A5 deferred.
+rule a §3 principle asserts. The catalog stood at 25/26 then; every class
+added since is attested, so A5 is still the only one deferred (Status above
+has the current count).
