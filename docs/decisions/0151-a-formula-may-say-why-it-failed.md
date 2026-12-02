@@ -227,6 +227,7 @@ is real, and this ADR removes the main thing that kept them apart. Not
 decided here: conversions also call rules, are one per file, and are the
 only kind a principal's refusal may name (U2). A separate ADR, if the
 migration in §Consequences leaves the line between them unclear.
+*Settled 2026-12-01, by the owner: they stay two kinds (open question 2).*
 
 ## Consequences
 
@@ -263,8 +264,14 @@ migration in §Consequences leaves the line between them unclear.
 
 1. **A checkable fence, if the convention fails** (§5). Alternative D is
    the likeliest.
-2. **Whether `conversion` still earns its own kind** once the
-   domain-free helpers have left it (alternative E).
+2. ~~**Whether `conversion` still earns its own kind** once the
+   domain-free helpers have left it (alternative E).~~ **Settled
+   2026-12-01, by the owner: it does, and the two don't merge.** A formula
+   is domain-free computation a library shares across domains; a
+   conversion reshapes an application's own data (responses, error
+   mapping, request assembly), calls rules, and is the kind a principal's
+   refusal names. With the standard library's helpers moved (phase 2),
+   the line is the one this ADR drew, so no merge ADR follows.
 3. **B7's conversion clause.** "If `caller` only reshapes data, it can be a
    conversion" still sends a rule to a kind that may call rules. ADR 0139
    kept it deliberately, for the reshaping case; whether it is used as an
