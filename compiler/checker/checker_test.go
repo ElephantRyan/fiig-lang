@@ -401,9 +401,8 @@ func buildPackage(t *testing.T, dir string, packages types.Packages) *types.Pack
 // Universe (ADR 0032) against the real example packages it was built
 // for: examples/standard-time (a plain value), examples/company-time (a
 // formula depending on it, under its own "time" alias, deliberately
-// different from the alias used below), and examples/time-library (the
-// long-attested aliased-import example, now a rule calling company.time's
-// businessDays group for real instead of opaquely). Proves the mechanism two
+// different from the alias used below), and examples/time-library (an
+// application whose rule calls company.time's businessDays group). Proves the mechanism two
 // ways: the valid program checks clean, and a real mistake inside it (an
 // argument of the wrong type on the imported call) is actually caught —
 // not silently Unknown, which is what would happen if resolution weren't

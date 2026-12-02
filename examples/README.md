@@ -16,7 +16,7 @@ parseable program.
 | 6 | Two sequential transaction blocks around a network gateway | `order-processing/activities/place_order.fiig` |
 | 7 | Compose two child activities into a parent workflow | `customer-service/workflows/onboard_customer.fiig` (composes `activities/register_customer.fiig` + `activities/send_welcome_email.fiig`) |
 | 8 | Call one workflow from both an HTTP adapter and a CLI adapter | `customer-service/adapters/http_customer_api.fiig`, `cli_customer.fiig` |
-| 9 | Import two aliased time libraries | `time-library/rules/compute_follow_up_date.fiig` |
+| 9 | Import two aliased time libraries: retired as a separate example once date arithmetic became a formula (ADR 0151), since importing `company.time.businessDays` leaves no clash. The clash itself is checked in `compiler/checker`'s `TestCrossPackageResolution`. The three packages stay as the cross-package corpus: an application rule calling a library's formulas group, which depends on a third package under its own alias | `time-library/src/ComputeFollowUpDate.fiig`, `company-time/src/BusinessDays.fiig`, `standard-time/` |
 | 10 | Deliberately invalid program: type, effect, retry, concurrency, transaction errors | `invalid-programs/*.fiig` (grown into the full bug-class catalog — see `docs/specification/bug-classes.md`) |
 | 11 (candidate) | Failure after an earlier commit requires explicit compensation | `order-processing/activities/place_and_ship_order.fiig` |
 | 12 (supplementary) | Cross-domain workflow composition requires explicit error interpretation (ADR 0006) | `order-processing/workflows/checkout.fiig` |
@@ -49,7 +49,7 @@ declaration per file per §3.9. `customer-service/` is reused across examples
 1–5, 7, and 8 so the same concepts behave consistently, per the Milestone 0
 exit criteria; `order-processing/` exists only because example 6 needed a
 workflow with a real network gateway between two transaction blocks, and `time-library/`
-only because example 9 needed a second package to alias against.
+for three packages resolved together in one workspace.
 
 ## Syntax introduced here
 

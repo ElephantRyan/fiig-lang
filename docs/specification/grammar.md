@@ -200,7 +200,7 @@ Attested forms across the corpus:
 
 - Plain named type: `Customer`, `string`, `int`
 - Qualified named type: `systemTime.Instant`
-  (`time-library/rules/compute_follow_up_date.fiig`)
+  (`time-library/src/ComputeFollowUpDate.fiig`)
 - Generic type: `List<string>`, `Result<Customer, CustomerError>`,
   `BatchResult<string, Customer, CustomerError>`
 - Union with `None`: `fiig-lang.md` line 79, `Customer | None`. Every

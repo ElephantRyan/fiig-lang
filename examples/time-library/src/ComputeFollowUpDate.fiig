@@ -1,10 +1,7 @@
-// Required example 9: import from two packages that are both named "time".
-// standard.time is aliased; company.time is reached through its
-// businessDays group, which is how a formula is imported (ADR 0049 §2.5).
-//
-// A rule again: it was an activity while company.time's addBusinessDays
-// was a rule, since a rule calls no rule (ADR 0029). Date arithmetic is a
-// formula now (ADR 0151), and a rule may call a formula.
+// Three packages in one workspace: this application's rule calls
+// company.time's businessDays group, imported by its own path (ADR 0049
+// §2.5), and company.time depends on standard.time under its own alias.
+// The loader, checker, and runtime cross-package tests run on these files.
 use company.time.businessDays;
 use standard.time as systemTime;
 
