@@ -1,7 +1,7 @@
 # ADR 0151: A Formula May Say Why It Failed
 
 Status: Accepted (2026-11-25, by the owner). Implemented the same day (see
-Implementation notes).
+Implementation notes). §7 added and built 2026-12-01, by the owner.
 Date: 2026-11-25
 Amends: ADR 0049 §2.2 (restriction 3 and its Rationale), ADR 0139 §2 (B7's
 hint).
@@ -198,6 +198,65 @@ and callable by anyone, only because the code moved kinds. One part of ADR 0054
 restrictions, "no `Result`" among them, and §1 of this ADR lifts that one
 for helpers as for members.
 
+### 7. A formula may not fail the way a rule fails (K6)
+
+*Added 2026-12-01, by the owner, closing open question 1 before alpha.4.2
+ships: a fence added after a release breaks the programs it catches, and
+one loosened later breaks nothing.*
+
+A formula may not return `Result<T, E>` when a rule in the same package
+returns an `E` of the same type. The checker reports it as K6:
+
+```fiig
+rule checkOrder(order: Order) -> Result<Order, OrderError> { ... }
+
+formulas limits {
+    formula validQuantity(n: int) -> Result<int, OrderError> { ... }   // K6
+}
+```
+
+```
+[K6] formula limits.validQuantity fails with OrderError, which is what
+rule checkOrder fails with: a formula that fails the way a rule fails is a
+decision every rule could call, around rule isolation. Check it in the
+rule, or have the activity pass the answer in; a formula's own error
+describes a format, not a decision (ADR 0151 §7)
+```
+
+The risk §2 left to convention is a decision written as a formula so
+another rule can call it. Such a formula fails with its domain's error,
+and its domain's error is the one its package's rules fail with. So the
+fence follows where decisions live, not what a package calls itself:
+
+- **A package with no rules is never K6.** That is every driver and the
+  whole standard library, whose formulas return their own errors and the
+  standard interfaces' (`db.DatabaseError` from a Postgres formula,
+  `stream.SourceError` from a Kafka one). Alternative D would have broken
+  both.
+- **An application and a library that holds rules** (a shared domain such
+  as `shop-payments`) are fenced alike. Alternative F, fencing by the
+  manifest's `kind`, missed the second.
+- **A format's error stays allowed anywhere:** a library's (`calendar.TimeError`)
+  passed on with `?`, or an application's own (`CsvError`) that no rule
+  returns. A rule maps it into its domain's error with `mapErr`.
+- **`string` is a type like any other.** Where a rule fails with
+  `Result<T, string>`, a formula can't, so `Err("insufficient funds")` is
+  no way around it; where no rule does, a formula may.
+- **Private helpers count.** A rule's private helper returning an error
+  adds it to what the package's rules fail with, and a group's private
+  helper is checked as its members are.
+
+What it can't see: a second error type made to mean the same thing
+(`OrderCheckError` beside `OrderError`), or a rule in another package of
+the same program. Each is a deliberate step a reader can see; telling one
+domain's packages apart from another's would need fiig to know what a
+domain is, which nothing in it does.
+
+Only a rule's error counts, not a conversion's, activity's or workflow's:
+those aren't isolated, so a formula failing as one does gets around
+nothing. Only a direct `Result<T, E>` return is compared, as the catalog's
+`error` field reads it (§4).
+
 ## Alternatives considered
 
 **A. Keep the ban.** Parsers and decoders stay conversions, out of a rule's
@@ -228,6 +287,12 @@ decided here: conversions also call rules, are one per file, and are the
 only kind a principal's refusal may name (U2). A separate ADR, if the
 migration in §Consequences leaves the line between them unclear.
 *Settled 2026-12-01, by the owner: they stay two kinds (open question 2).*
+
+**F. Fence by the manifest's `kind`.** In an application, a formula's
+error must be declared in a library. Rejected 2026-12-01: a library can be
+a domain (`shop-payments` holds rules), and the manifest doesn't tell a
+toolkit from a domain; whether a package holds rules does. Taken instead
+as §7.
 
 ## Consequences
 
@@ -262,8 +327,10 @@ migration in §Consequences leaves the line between them unclear.
 
 ## Open questions
 
-1. **A checkable fence, if the convention fails** (§5). Alternative D is
-   the likeliest.
+1. ~~**A checkable fence, if the convention fails** (§5). Alternative D is
+   the likeliest.~~ **Settled 2026-12-01, by the owner: §7 (K6).**
+   Alternative D was rejected once the drivers moved: their formulas
+   return the standard interfaces' errors, declared in another package.
 2. ~~**Whether `conversion` still earns its own kind** once the
    domain-free helpers have left it (alternative E).~~ **Settled
    2026-12-01, by the owner: it does, and the two don't merge.** A formula
@@ -383,3 +450,20 @@ migration in §Consequences leaves the line between them unclear.
   those didn't change. The types (`jwt.Expect`, `jwt.Algorithm`) don't
   move either.
 - **Not done yet:** Hearsay's own candidates.
+
+## Implementation notes (2026-12-01): §7
+
+- **Checker**: `checkFormulaErrors` in `compiler/checker/formula.go`, run
+  once per package after its files are checked (`CheckPackage` and
+  `checkSourceTexts`, so `fiig check`, `fiig test` and the editor all
+  report it). It collects the error type of every rule and rule helper,
+  resolved in its own file, and compares each formula's and group
+  helper's by type identity (`types.Equal`, an unresolved type never
+  matching).
+- **Tests**: `TestAFormulaMayNotFailTheWayARuleFailsK6` (a member and a
+  group helper), `TestAFormulaMayFailWithAFormatsErrorK6` (an app's own
+  `CsvError`, and `string` where no rule fails with it),
+  `TestAPackageWithNoRulesIsNotK6`, `TestAStringErrorIsK6WhenARuleFailsWithOne`.
+- **Dogfooded**: the four bundled drivers, every example with a manifest,
+  and a copy of Hearsay (with phase 1's `syntax.*` renames applied) check
+  clean. Nothing in the corpus is K6, so nothing migrates.

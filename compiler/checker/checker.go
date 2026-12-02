@@ -286,6 +286,13 @@ func checkSourceTexts(order []string, sources map[string]string, packages, sibli
 			diags = append(diags, d)
 		}
 	}
+	formulaErrs := checkFormulaErrors(files, universe, packages)
+	for _, pf := range parsedFiles {
+		for _, d := range formulaErrs[pf.file] {
+			d.File = pf.path
+			diags = append(diags, d)
+		}
+	}
 	setEnds(diags, sources)
 	return diags, checked
 }
@@ -340,6 +347,10 @@ func CheckPackage(files []*syntax.File, packages types.Packages, path string, pr
 	reach := checkTestReach(files, universe, packages)
 	for _, f := range files {
 		diags = append(diags, reach[f]...)
+	}
+	formulaErrs := checkFormulaErrors(files, universe, packages)
+	for _, f := range files {
+		diags = append(diags, formulaErrs[f]...)
 	}
 	return diags
 }

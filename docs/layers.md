@@ -194,11 +194,13 @@ Both are pure, and both may say why they failed with a `Result` (ADR
   for its subject (`date`, `http`, `vector`), is called as
   `date.parse(...)`, and may call the group's other formulas.
 
-The checker can't tell a decision from a computation, so this is the
-author's call. Its sign: a formula that fails with your domain's error
+The checker can't tell a decision from a computation, so this is mostly
+the author's call. Its sign: a formula that fails with your domain's error
 (`OrderError`, `AdminError`) rather than a format's (`DateError`) is
 usually a rule that was moved to get around "a rule doesn't call a rule".
-`fiig catalog find --error OrderError` lists formulas beside rules.
+Where your rules fail with that error, the checker catches it (K6, ADR
+0151 §7): a formula may not fail with an error a rule in its package fails
+with. `fiig catalog find --error OrderError` lists formulas beside rules.
 
 ## Why a workflow doesn't call a gateway
 

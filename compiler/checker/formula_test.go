@@ -268,3 +268,93 @@ private {
 		t.Errorf("a helper calling a rule = %+v, want one B11", diags)
 	}
 }
+
+// TestAFormulaMayNotFailTheWayARuleFailsK6 is ADR 0151 §7: a formula that
+// returns the error a rule in its package returns is a decision a rule could
+// call. A formula's own format error, or one another package declares, is
+// what §1 allows, and so is a string error where no rule fails with one.
+func TestAFormulaMayNotFailTheWayARuleFailsK6(t *testing.T) {
+	orderError := "enum OrderError {\n\tTooMany(n: int),\n\tBadSide\n}"
+	checkOrder := `use geo.limits;
+
+rule checkOrder(n: int) -> Result<int, OrderError> {
+	q = limits.validQuantity(n)?;
+	return Ok(q);
+}`
+	diags := checkGeo(t, orderError, checkOrder, `formulas limits {
+	formula validQuantity(n: int) -> Result<int, OrderError> {
+		if (n > 100) {
+			return Err(OrderError.TooMany(n));
+		}
+		return Ok(n);
+	}
+}`)
+	if got := rules(diags)["K6"]; got != 1 || countMessages(diags, "which is what rule checkOrder fails with") != 1 {
+		t.Errorf("got %d K6, want 1 naming checkOrder: %+v", got, diags)
+	}
+
+	// The same through a private helper of the group.
+	diags = checkGeo(t, orderError, checkOrder, `formulas limits {
+	formula validQuantity(n: int) -> Result<int, OrderError> {
+		return capped(n);
+	}
+}
+
+private {
+	capped(n: int) -> Result<int, OrderError> {
+		return Ok(n);
+	}
+}`)
+	if got := rules(diags)["K6"]; got != 2 {
+		t.Errorf("got %d K6, want 2 (the member and its helper): %+v", got, diags)
+	}
+}
+
+func TestAFormulaMayFailWithAFormatsErrorK6(t *testing.T) {
+	diags := checkGeo(t, "enum OrderError {\n\tBadLine\n}", "enum CsvError {\n\tUnclosedQuote(at: int)\n}",
+		`use geo.csv;
+
+rule importOrder(line: string) -> Result<List<string>, OrderError> {
+	return mapErr(e in csv.parseLine(line)): OrderError.BadLine;
+}`, `formulas csv {
+	formula parseLine(line: string) -> Result<List<string>, CsvError> {
+		if (line == "") {
+			return Err(CsvError.UnclosedQuote(at: 0));
+		}
+		return Ok([line]);
+	}
+
+	formula firstField(line: string) -> Result<string, string> {
+		return Ok(line);
+	}
+}`)
+	if len(diags) != 0 {
+		t.Errorf("diags = %+v, want none", diags)
+	}
+}
+
+// TestAPackageWithNoRulesIsNotK6 is the drivers' case: no rule, so any
+// error, its own or a standard interface's, is a format's.
+func TestAPackageWithNoRulesIsNotK6(t *testing.T) {
+	diags := checkGeo(t, "enum WireError {\n\tShort\n}", `formulas wire {
+	formula frame(n: int) -> Result<int, WireError> {
+		return Ok(n);
+	}
+}`)
+	if len(diags) != 0 {
+		t.Errorf("diags = %+v, want none", diags)
+	}
+}
+
+// TestAStringErrorIsK6WhenARuleFailsWithOne: string is no escape where a
+// rule already fails with it.
+func TestAStringErrorIsK6WhenARuleFailsWithOne(t *testing.T) {
+	diags := checkGeo(t, "rule refundable(n: int) -> Result<int, string> {\n\treturn Ok(n);\n}", `formulas money {
+	formula affordable(n: int) -> Result<int, string> {
+		return Err("insufficient funds");
+	}
+}`)
+	if got := rules(diags)["K6"]; got != 1 {
+		t.Errorf("got %d K6, want 1: %+v", got, diags)
+	}
+}

@@ -137,6 +137,7 @@ Case in fiig is load-bearing where a reader relies on it: a lowercase dotted pre
 | K3 | ~~A `formula` that returns a `Result`, or a union holding one (ADR 0049 §2.2 restriction 3).~~ **Withdrawn by ADR 0151 (2026-11-25):** a formula may say why it failed. The number stays reserved | Withdrawn — `compiler/checker`'s `TestAFormulaMaySayWhyItFailed` |
 | K4 | A `formula` with a `requires` clause (§2.2 restriction 1). Not in the grammar; the parser accepts it so the diagnostic can name the tier's purpose instead of reporting an unexpected token | Attested — `formula_error.fiig` (`brokenChecks.lookupDomain`) |
 | K5 | A bodiless `formula` (§2.1). Only the prelude `math` group's members have no body, and they are a compiler table rather than source, so every bodiless member in source is K5 | Attested — `formula_error.fiig` (`brokenChecks.normalize`) |
+| K6 | A `formula` (or a formulas group's private helper) that returns `Result<T, E>` where a `rule` (or a rule's private helper) in the same package returns the same `E` (ADR 0151 §7). A formula that fails the way a rule fails is a decision every rule could call, around rule isolation. A package with no rules is never K6 | Attested — `compiler/checker`'s `TestAFormulaMayNotFailTheWayARuleFailsK6`, `TestAStringErrorIsK6WhenARuleFailsWithOne`; the negatives `TestAFormulaMayFailWithAFormatsErrorK6`, `TestAPackageWithNoRulesIsNotK6`. No corpus migration. |
 
 ## P. Capability and provider errors (ADR 0043)
 

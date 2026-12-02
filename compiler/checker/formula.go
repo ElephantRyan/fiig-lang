@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"fmt"
 	"strings"
 
 	"fiig-lang/compiler/lexer"
@@ -19,6 +20,8 @@ import (
 //   - K4: a formula has a `requires` clause (§2.2 restriction 1).
 //   - K5: a formula has no body. Only the prelude math group's members
 //     have none, and they are a table (compiler/types), not source.
+//   - K6: a formula fails with an error a rule in its package fails with
+//     (ADR 0151 §7); see checkFormulaErrors.
 //   - B11: a formula calls something other than a formula (§2.2
 //     restriction 2), through the ordinary composition matrix.
 
@@ -124,4 +127,97 @@ func (c *checker) callFormula(g *types.GroupRef, via, member string, args []synt
 func (c *checker) callSibling(f *syntax.FormulaDecl, args []syntax.Arg, start lexer.Pos, env map[string]types.Type) types.Type {
 	c.checkArgs(f.Params, nil, args, f.Name, start, env)
 	return c.resolve(f.ReturnType)
+}
+
+// checkFormulaErrors is K6 (ADR 0151 §7): a formula may not fail the way a
+// rule in its own package fails. A formula every kind may call that
+// returns a rule's error is a decision in a formula's clothes, the way
+// around rule isolation (ADR 0029) a rule could call. A formula's error
+// that only describes a format (DateError, PgError, an app's own CsvError)
+// is the reason ADR 0151 lets it fail at all, and a package with no rules,
+// every driver and the standard library, has nothing to compare against.
+// Files are checked together, since a rule and a formula are in different
+// files by §3.9; test files hold neither.
+func checkFormulaErrors(files []*syntax.File, universe *types.Universe, packages types.Packages) map[*syntax.File][]Diagnostic {
+	errorOf := func(f *syntax.File, t syntax.Type) types.Type {
+		q, ok := t.(*syntax.QualifiedType)
+		if !ok || len(q.Path) != 1 || q.Path[0] != "Result" || len(q.Args) != 2 {
+			return nil
+		}
+		scope := universe
+		if len(f.Decls) > 0 {
+			if s := universe.ScopeOf(f.Decls[0]); s != nil {
+				scope = s
+			}
+		}
+		rt, ok := types.ResolveWithImports(q.Args[1], scope, universesOf(ResolveFileImports(f, packages)))
+		if _, unknown := rt.(types.Unknown); !ok || unknown {
+			return nil
+		}
+		return rt
+	}
+	type ruleError struct {
+		rule string
+		err  types.Type
+	}
+	var ruleErrors []ruleError
+	for _, f := range files {
+		if f == nil || f.Tests || len(f.Decls) == 0 {
+			continue
+		}
+		r, ok := f.Decls[0].(*syntax.RuleDecl)
+		if !ok {
+			continue
+		}
+		if e := errorOf(f, r.ReturnType); e != nil {
+			ruleErrors = append(ruleErrors, ruleError{r.Name, e})
+		}
+		if f.Private != nil {
+			for _, m := range f.Private.Members {
+				if h, ok := m.(*syntax.HelperDecl); ok {
+					if e := errorOf(f, h.ReturnType); e != nil {
+						ruleErrors = append(ruleErrors, ruleError{r.Name + "'s helper " + h.Name, e})
+					}
+				}
+			}
+		}
+	}
+	if len(ruleErrors) == 0 {
+		return nil
+	}
+	out := map[*syntax.File][]Diagnostic{}
+	check := func(f *syntax.File, name string, ret syntax.Type, at lexer.Pos) {
+		e := errorOf(f, ret)
+		if e == nil {
+			return
+		}
+		for _, re := range ruleErrors {
+			if types.Equal(e, re.err) {
+				out[f] = append(out[f], Diagnostic{Rule: "K6", At: at, Msg: fmt.Sprintf(
+					"%s fails with %s, which is what rule %s fails with: a formula that fails the way a rule fails is a decision every rule could call, around rule isolation. Check it in the rule, or have the activity pass the answer in; a formula's own error describes a format, not a decision (ADR 0151 §7)",
+					name, e, re.rule)})
+				return
+			}
+		}
+	}
+	for _, f := range files {
+		if f == nil || f.Tests || len(f.Decls) == 0 {
+			continue
+		}
+		g, ok := f.Decls[0].(*syntax.FormulasDecl)
+		if !ok {
+			continue
+		}
+		for _, m := range g.Members {
+			check(f, "formula "+g.Name+"."+m.Name, m.ReturnType, m.Start)
+		}
+		if f.Private != nil {
+			for _, m := range f.Private.Members {
+				if h, ok := m.(*syntax.HelperDecl); ok {
+					check(f, "formulas group "+g.Name+"'s helper "+h.Name, h.ReturnType, h.Start)
+				}
+			}
+		}
+	}
+	return out
 }
