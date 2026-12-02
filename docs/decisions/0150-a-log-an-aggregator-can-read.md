@@ -123,8 +123,9 @@ Then the event's own fields, omitted when they don't apply:
 | --- | --- |
 | `requestId` | `request`, `fault`, `call` in a request (ADR 0128's id) |
 | `trace_id`, `span_id` | the same, when the request carried a trace (§5) |
-| `method`, `path`, `status`, `durationMs` | `request` |
-| `route` | `request` (the route's path pattern, `/series/{id}`, so the platform can group by route without the ids), `schedule`, `stream` |
+| `http.request.method`, `url.path`, `http.route`, `http.response.status_code` | `request`: OpenTelemetry's names for them (§2b). `http.route` is the route's path pattern, `/series/{id}`, so the platform can group by route without the ids |
+| `durationMs` | `request` |
+| `route` | `schedule`, `stream`, `startup`: the route's name |
 | `adapter` | `request`, `schedule`, `stream`, `startup` |
 | `elementId` | `stream` and `call` in a stream element (its source's id), `schedule` and `call` in a firing (the firing's time) |
 | `declaration`, `kind`, `outcome`, `detail` | `fault`, `call` (§4) |
@@ -150,6 +151,31 @@ discovery each see every field under its own name.
 Adding a field later isn't a breaking change. Renaming or removing one is,
 and so is changing an `event` name, since alerts and dashboards are built
 on them.
+
+### 2b. A request's HTTP fields use OpenTelemetry's names
+
+*Amended 2026-12-01, by the owner, before the first release with JSON
+lines, since renaming a field after one breaks the dashboards built on it.*
+As first built, the request line said `method`, `path`, `route` and
+`status`. They are now `http.request.method`, `url.path`, `http.route` and
+`http.response.status_code`, OpenTelemetry's semantic conventions for an
+HTTP server:
+
+- **Datadog read `status` as the line's level.** Its preprocessing takes a
+  JSON log's status from `status` before `level` (the table above), so
+  every access line would have been filed under its HTTP code, `200` or
+  `503`, instead of `info` or `error`.
+- **They are the names the platforms share.** Elastic's ECS was merged
+  into OpenTelemetry's conventions, and a platform that knows them files
+  the fields as HTTP without a remapper.
+- **They are the names a span would carry** if fiig exports OTLP (open
+  question 2), so a request's log line and its span would agree.
+
+`route` keeps its name for a schedule, stream or startup route, where it is
+the route's name, so the one field no longer means a URL pattern on some
+lines and a name on others. fiig's own fields (`requestId`, `durationMs`,
+`calls`, `elementId` and the rest) have no OpenTelemetry name and keep
+fiig's. The lines stay flat: a dotted name is one key, not a nested object.
 
 ### 3. Levels
 
@@ -220,7 +246,7 @@ collects its spans and is dropped when the request ends. Then:
 
   ```json
   {"timestamp":"2026-11-25T09:14:03.502Z","level":"warn","msg":"absclient.catalog.AbsCatalog.seriesAsService returned Err(Down(\"connection refused\")) after 10003ms","event":"call","service":"hearsay","version":"0.4.0","requestId":"cc18879cb00d86b2","declaration":"absclient.catalog.AbsCatalog.seriesAsService","kind":"gateway","outcome":"err","detail":"Down(\"connection refused\")","durationMs":10003}
-  {"timestamp":"2026-11-25T09:14:03.512Z","level":"error","msg":"GET /series/42 503 10013ms","event":"request","service":"hearsay","version":"0.4.0","requestId":"cc18879cb00d86b2","method":"GET","path":"/series/42","route":"/series/{id}","adapter":"seriesApi","status":503,"durationMs":10013,"calls":1,"callErrs":1,"callMs":10003}
+  {"timestamp":"2026-11-25T09:14:03.512Z","level":"error","msg":"GET /series/42 503 10013ms","event":"request","service":"hearsay","version":"0.4.0","requestId":"cc18879cb00d86b2","http.request.method":"GET","url.path":"/series/42","http.route":"/series/{id}","adapter":"seriesApi","http.response.status_code":503,"durationMs":10013,"calls":1,"callErrs":1,"callMs":10003}
   ```
 
   A request answered below 500 logs no `call` lines: an `Err` a workflow

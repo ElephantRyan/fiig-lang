@@ -114,8 +114,8 @@ func (o Observer) Wrap(next http.Handler) http.Handler {
 			level = logging.Error
 		}
 		fields := append(append([]logging.Field(nil), ids...),
-			logging.F("method", r.Method), logging.F("path", r.URL.Path), logging.F("route", rec.route),
-			logging.F("adapter", rec.adapter), logging.F("status", sw.status), logging.F("durationMs", elapsed.Milliseconds()))
+			logging.F("http.request.method", r.Method), logging.F("url.path", r.URL.Path), logging.F("http.route", rec.route),
+			logging.F("adapter", rec.adapter), logging.F("http.response.status_code", sw.status), logging.F("durationMs", elapsed.Milliseconds()))
 		if c != nil {
 			fields = append(fields, c.counts()...)
 		}

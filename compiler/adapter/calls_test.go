@@ -98,8 +98,8 @@ func TestASucceededRequestCountsItsCalls(t *testing.T) {
 		t.Fatalf("lines = %v, want the access line alone", got)
 	}
 	l := got[0]
-	for k, want := range map[string]any{"level": "info", "event": "request", "route": "/series/{id}", "adapter": "seriesApi",
-		"status": 204.0, "calls": 2.0, "callErrs": 0.0, "trace_id": "0af7651916cd43dd8448eb211c80319c", "span_id": "b7ad6b7169203331"} {
+	for k, want := range map[string]any{"level": "info", "event": "request", "http.route": "/series/{id}", "adapter": "seriesApi",
+		"http.response.status_code": 204.0, "calls": 2.0, "callErrs": 0.0, "trace_id": "0af7651916cd43dd8448eb211c80319c", "span_id": "b7ad6b7169203331"} {
 		if l[k] != want {
 			t.Errorf("%s = %v, want %v (line %v)", k, l[k], want, l)
 		}
@@ -120,7 +120,7 @@ func TestAFailedRequestWritesTheCallThatFailed(t *testing.T) {
 		call["outcome"] != "err" || call["detail"] != "connection refused" || call["requestId"] != access["requestId"] {
 		t.Errorf("call line = %v", call)
 	}
-	if access["level"] != "error" || access["status"] != 503.0 || access["calls"] != 1.0 || access["callErrs"] != 1.0 {
+	if access["level"] != "error" || access["http.response.status_code"] != 503.0 || access["calls"] != 1.0 || access["callErrs"] != 1.0 {
 		t.Errorf("access line = %v", access)
 	}
 }
@@ -134,7 +134,7 @@ func TestAtErrorNothingIsCounted(t *testing.T) {
 	}
 	serve(h, httptest.NewRequest("GET", "/series/down", nil))
 	got := lines()
-	if len(got) != 1 || got[0]["status"] != 503.0 || got[0]["calls"] != nil {
+	if len(got) != 1 || got[0]["http.response.status_code"] != 503.0 || got[0]["calls"] != nil {
 		t.Errorf("a failure at error = %v, want its access line without counts", got)
 	}
 }

@@ -299,15 +299,20 @@ agent to read from the container's output. None of them needs a parsing
 rule for it:
 
 ```json
-{"timestamp":"2026-11-25T09:14:03.512Z","level":"error","msg":"GET /series/down 503 10013ms id=72bb4f0cc3187b9a","event":"request","service":"hearsay","version":"0.4.0","requestId":"72bb4f0cc3187b9a","method":"GET","path":"/series/down","route":"/series/{id}","adapter":"hearsay.series.seriesApi","status":503,"durationMs":10013,"calls":1,"callErrs":1,"callMs":10003}
+{"timestamp":"2026-11-25T09:14:03.512Z","level":"error","msg":"GET /series/down 503 10013ms id=72bb4f0cc3187b9a","event":"request","service":"hearsay","version":"0.4.0","requestId":"72bb4f0cc3187b9a","http.request.method":"GET","url.path":"/series/down","http.route":"/series/{id}","adapter":"hearsay.series.seriesApi","http.response.status_code":503,"durationMs":10013,"calls":1,"callErrs":1,"callMs":10003}
 ```
 
 - `timestamp`, `level` (`debug`, `info`, `warn`, `error`), `msg`, `event`
   (`request`, `fault`, `call`, `startup`, `schedule`, `stream`,
   `lifecycle`, `runtime`), and the manifest's `service` and `version` are
-  on every line, then the event's own fields: `requestId`, `route`,
-  `adapter`, `status`, `durationMs`, `calls`, `callErrs`, `callMs`,
-  `elementId`, `declaration`, `outcome`, `detail`.
+  on every line, then the event's own fields: `requestId`, `adapter`,
+  `durationMs`, `calls`, `callErrs`, `callMs`, `route` (a schedule,
+  stream or startup route's name), `elementId`, `declaration`, `outcome`,
+  `detail`.
+- A request's line names the request in OpenTelemetry's HTTP terms,
+  `http.request.method`, `url.path`, `http.route` (the path pattern,
+  `/series/{id}`) and `http.response.status_code`, so a platform that
+  knows those names files them as HTTP fields without a remapper.
 - A request with a W3C `traceparent` header has `trace_id` and `span_id`,
   which Datadog uses to show its logs beside its trace.
 - `-log-level` (or `FIIG_LOG_LEVEL`) drops the lines below it; a fault is
