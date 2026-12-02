@@ -1,6 +1,11 @@
 # ADR 0004: Two-Way Conversions Are One Declaration
 
-Status: Accepted, syntax not yet designed
+Status: Deferred (2026-12-02, by the owner). Kept as the intended shape if
+two-way conversions are ever added: both directions in one declaration.
+Nothing has needed them yet; adding them would be additive. Its rationale
+predates named conversions (a conversion's identity is its name, not its
+pair of types) and gets revisited when the syntax is designed. Was:
+Accepted, syntax not yet designed.
 Date: 2026-09-22
 
 ## Context
