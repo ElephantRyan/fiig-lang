@@ -153,8 +153,8 @@ step, the parser also accepts an item or alternative without one.
 
 A package's version is never written at the import site — it lives in
 that package's manifest (ADR 0032, `compiler/manifest`), not in source.
-Attested: `use company.time as businessTime`, `use standard.time as systemTime`
-(`time-library/rules/compute_follow_up_date.fiig`) — one aliased, one not,
+Attested: `use company.time.businessDays`, `use standard.time as systemTime`
+(`time-library/src/ComputeFollowUpDate.fiig`) — one aliased, one not,
 confirming `as` is optional. There is no wildcard form (ADR 0050 §2.4):
 `use standard.time.*` (`invalid-programs/wildcard_import_error.fiig`) is a
 parse error, tagged G2, because every cross-package reference is qualified

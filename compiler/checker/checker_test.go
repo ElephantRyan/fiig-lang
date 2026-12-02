@@ -400,10 +400,10 @@ func buildPackage(t *testing.T, dir string, packages types.Packages) *types.Pack
 // TestCrossPackageResolution dogfoods Milestone 6's package-scoped
 // Universe (ADR 0032) against the real example packages it was built
 // for: examples/standard-time (a plain value), examples/company-time (a
-// rule depending on it, under its own "time" alias, deliberately
+// formula depending on it, under its own "time" alias, deliberately
 // different from the alias used below), and examples/time-library (the
-// long-attested aliased-import example, now an activity calling into
-// company.time for real instead of opaquely). Proves the mechanism two
+// long-attested aliased-import example, now a rule calling company.time's
+// businessDays group for real instead of opaquely). Proves the mechanism two
 // ways: the valid program checks clean, and a real mistake inside it (an
 // argument of the wrong type on the imported call) is actually caught —
 // not silently Unknown, which is what would happen if resolution weren't
@@ -420,15 +420,15 @@ func TestCrossPackageResolution(t *testing.T) {
 	}
 
 	broken := mustParse(t, `
-use company.time as businessTime;
+use company.time.businessDays;
 use standard.time as systemTime;
 
 activity computeFollowUpDate(from: systemTime.Instant) -> systemTime.Instant {
-    return businessTime.addBusinessDays(3, 3);
+    return businessDays.add(3, 3);
 }`)
 	diags := Check([]*syntax.File{broken}, packages)
 	if got := rules(diags)["A1"]; got != 1 {
-		t.Fatalf("want exactly 1 A1 diagnostic for addBusinessDays' mismatched argument type, got %d (all: %+v)", got, diags)
+		t.Fatalf("want exactly 1 A1 diagnostic for businessDays.add's mismatched argument type, got %d (all: %+v)", got, diags)
 	}
 }
 
@@ -451,7 +451,7 @@ func TestDuplicateImportAliasIsG3(t *testing.T) {
 		t.Errorf("explicit duplicate `as` aliases: got %d G3 diagnostics, want 1", got)
 	}
 
-	distinct := mustParse(t, "use company.time as businessTime;\nuse standard.time;\n\nrule noop(x: int) -> int {\n\treturn x;\n}")
+	distinct := mustParse(t, "use company.time.businessDays;\nuse standard.time;\n\nrule noop(x: int) -> int {\n\treturn x;\n}")
 	if diags := Check([]*syntax.File{distinct}, nil); len(diags) != 0 {
 		t.Errorf("unexpected diagnostics for distinct aliases: %+v", diags)
 	}

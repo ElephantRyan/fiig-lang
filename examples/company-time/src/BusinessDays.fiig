@@ -1,0 +1,14 @@
+use standard.time as time;
+
+// Placeholder pure arithmetic, not real calendar math: this package exists
+// to give Milestone 6's package resolution (ADR 0032) a real cross-package
+// call. Date arithmetic is computation any domain could use, so it's a
+// formula (ADR 0151), not the rule it was first written as. Deliberately
+// uses its own "time" alias for standard.time, distinct from whatever
+// alias a consuming file uses, to exercise resolving this formula's own
+// signature in its own scope.
+formulas businessDays {
+    formula add(from: time.Instant, days: int) -> time.Instant {
+        return time.Instant(days: from.days + days);
+    }
+}

@@ -25,13 +25,13 @@ the bottom.
 
 ```fiig
 // `use path [as alias]`. A package's version is never written here; it lives
-// in that package's manifest. Both packages below are named `time`, so the
-// aliases are the only way to reference both in one file.   [built]
-use company.time as businessTime;
+// in that package's manifest. A formulas group is imported by its own path
+// and called through its name; `as` renames an import.   [built]
+use company.time.businessDays;
 use standard.time as systemTime;
 
-activity computeFollowUpDate(from: systemTime.Instant) -> systemTime.Instant {
-    return businessTime.addBusinessDays(from, 3);
+rule computeFollowUpDate(from: systemTime.Instant) -> systemTime.Instant {
+    return businessDays.add(from, 3);
 }
 ```
 
@@ -733,7 +733,7 @@ adapter http badTarget {
 ```
 
 Cross-package names don't collide — each package has its own namespace, and
-an import alias is how you reach into another one (`businessTime.addBusinessDays`).
+an import is how you reach into another one (`systemTime.Instant`, `businessDays.add`).
 
 ## 11. Capabilities today
 

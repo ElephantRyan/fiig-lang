@@ -1,15 +1,13 @@
-// Required example 9: import two aliased time libraries. Both packages are
-// named "time"; the aliases are the only thing that make them referenceable
-// in the same file, and each keeps its own canonical registry identity.
+// Required example 9: import from two packages that are both named "time".
+// standard.time is aliased; company.time is reached through its
+// businessDays group, which is how a formula is imported (ADR 0049 §2.5).
 //
-// An activity, not a rule: once Milestone 6 (ADR 0032) made cross-package
-// calls real instead of opaque, this calls company.time's addBusinessDays
-// — a rule — which only an activity may do (ADR 0029: a rule calls nothing
-// at all, the same restriction regardless of which package the callee
-// lives in; ADR 0030: that composition is exactly Activity's job).
-use company.time as businessTime;
+// A rule again: it was an activity while company.time's addBusinessDays
+// was a rule, since a rule calls no rule (ADR 0029). Date arithmetic is a
+// formula now (ADR 0151), and a rule may call a formula.
+use company.time.businessDays;
 use standard.time as systemTime;
 
-activity computeFollowUpDate(from: systemTime.Instant) -> systemTime.Instant {
-    return businessTime.addBusinessDays(from, 3);
+rule computeFollowUpDate(from: systemTime.Instant) -> systemTime.Instant {
+    return businessDays.add(from, 3);
 }

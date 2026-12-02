@@ -55,9 +55,9 @@ func buildTestPackage(t *testing.T, files []*syntax.File, packages types.Package
 // TestCallCrossPackage dogfoods Milestone 6's package-aware execution
 // (ADR 0038) against the same real packages compiler/checker's own
 // TestCrossPackageResolution checks: examples/standard-time (a plain
-// value), examples/company-time (a rule depending on it, under its own
-// "time" alias), and examples/time-library (an activity calling into
-// company.time under yet another alias, "businessTime"). Proves
+// value), examples/company-time (a formulas group depending on it, under
+// its own "time" alias), and examples/time-library (a rule calling
+// company.time's businessDays group, imported by its own path). Proves
 // execution actually crosses the package boundary and returns the real
 // result, not a misrouted capability-call fault — the gap this ADR
 // closes (compiler/runtime previously had no notion of a package alias
@@ -79,20 +79,21 @@ func TestCallCrossPackage(t *testing.T) {
 
 	packages := types.Packages{"company.time": companyTimePkg, "standard.time": standardTimePkg}
 	imports := map[string]map[string]*types.Package{}
+	groups := map[string]map[string]*types.GroupRef{}
 	for _, f := range timeLibraryFiles {
 		aliases := checker.ResolveFileImports(f, packages)
-		if len(aliases) == 0 {
-			continue
-		}
+		fileGroups := checker.ResolveFileGroups(f, packages)
 		for _, d := range f.Decls {
 			if name := types.DeclName(d); name != "" {
 				imports[name] = aliases
+				groups[name] = fileGroups
 			}
 		}
 	}
 
 	in := New(universe, NewCapabilityRegistry())
 	in.Imports = imports
+	in.Groups = groups
 
 	from := Record{TypeName: "Instant", Fields: map[string]Value{"days": Int(10)}}
 	v, fault := in.Call(context.Background(), "computeFollowUpDate", map[string]Value{"from": from})
