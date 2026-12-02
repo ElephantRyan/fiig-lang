@@ -2344,9 +2344,9 @@ func (p *Parser) refuseUngroupedLogic(e syntax.Expr, op lexer.Token) {
 
 func logicSpelling(b *syntax.BinaryExpr) string {
 	switch {
-	case b.Op == syntax.OpAnd && b.Symbol:
+	case b.Op == syntax.OpAnd:
 		return "&&"
-	case b.Op == syntax.OpOr && b.Symbol:
+	case b.Op == syntax.OpOr:
 		return "||"
 	}
 	return string(b.Op)
@@ -2360,10 +2360,9 @@ func (p *Parser) parseOr() syntax.Expr {
 		if p.at(lexer.KwOr) {
 			p.errorf(p.cur().Start, "`or` is now `||`, or `??` for a default when the left side may be None (ADR 0142 §3)")
 		}
-		symbol := p.advance().Kind == lexer.OrOr
+		p.advance()
 		right := p.parseAnd()
 		left = binaryExpr(syntax.OpOr, left, right)
-		left.(*syntax.BinaryExpr).Symbol = symbol
 	}
 	return left
 }
@@ -2375,10 +2374,9 @@ func (p *Parser) parseAnd() syntax.Expr {
 		if p.at(lexer.KwAnd) {
 			p.errorf(p.cur().Start, "`and` is now `&&` (ADR 0142 §3)")
 		}
-		symbol := p.advance().Kind == lexer.AndAnd
+		p.advance()
 		right := p.parseComparison()
 		left = binaryExpr(syntax.OpAnd, left, right)
-		left.(*syntax.BinaryExpr).Symbol = symbol
 	}
 	return left
 }
@@ -2563,9 +2561,9 @@ func (p *Parser) parsePrimary() syntax.Expr {
 		if p.at(lexer.KwNot) {
 			p.errorf(p.cur().Start, "`not` is now `!` (ADR 0142 §3)")
 		}
-		bang := p.advance().Kind == lexer.Bang
+		p.advance()
 		operand := p.parsePostfix()
-		return &syntax.NotExpr{Span: syntax.Span{Start: start, End: p.cur().Start}, Operand: operand, Bang: bang}
+		return &syntax.NotExpr{Span: syntax.Span{Start: start, End: p.cur().Start}, Operand: operand}
 	case lexer.KwConcurrent:
 		return p.parseConcurrentExpr()
 	case lexer.KwRetry:

@@ -38,11 +38,11 @@ func TestTheNewStatementSyntaxParses(t *testing.T) {
 		t.Fatalf("got %d statements, want 7", len(body.Stmts))
 	}
 	cond := body.Stmts[1].(*syntax.IfStmt).Cond.(*syntax.ParenExpr).Inner.(*syntax.BinaryExpr)
-	if cond.Op != syntax.OpOr || !cond.Symbol {
+	if cond.Op != syntax.OpOr {
 		t.Errorf("`a && !b || b` parsed as %+v, want `||` at the top", cond)
 	}
 	and := cond.Left.(*syntax.BinaryExpr)
-	if and.Op != syntax.OpAnd || !and.Symbol || !and.Right.(*syntax.NotExpr).Bang {
+	if _, not := and.Right.(*syntax.NotExpr); and.Op != syntax.OpAnd || !not {
 		t.Errorf("left of `||` is %+v, want `a && !b`", and)
 	}
 	ret := body.Stmts[6].(*syntax.ReturnStmt).Value.(*syntax.BinaryExpr)

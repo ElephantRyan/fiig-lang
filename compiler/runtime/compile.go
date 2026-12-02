@@ -618,14 +618,14 @@ func compileFieldAccess(e *syntax.FieldAccess) cexpr {
 
 func compileBinary(e *syntax.BinaryExpr) cexpr {
 	switch e.Op {
-	case syntax.OpAnd, syntax.OpOr, syntax.OpDefault: // `??` always has OrDefault
+	case syntax.OpAnd, syntax.OpOr, syntax.OpDefault:
 		left, right := compileExpr(e.Left), compileExpr(e.Right)
 		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 			l, earlyReturn, fault := left(in, ctx, env)
 			if fault != nil || earlyReturn {
 				return l, earlyReturn, fault
 			}
-			if e.OrDefault {
+			if e.Op == syntax.OpDefault {
 				// ADR 0099: the right side runs only when the left is None.
 				if _, isNone := l.(None); !isNone {
 					return l, false, nil

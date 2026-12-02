@@ -355,14 +355,8 @@ func (c *checker) inferBinary(e *syntax.BinaryExpr, env map[string]types.Type) t
 		}
 		return c.inferDefault(e, lt, "??", env)
 	case syntax.OpOr:
-		// ADR 0099: an `or` whose left side may be None is its default:
-		// `input.note or ""` is the note, or "" when there is none. A `||`
-		// is bool only (ADR 0142 §3).
+		// `||` is bool only; a default is `??` (ADR 0142 §3).
 		lt := c.inferExpr(e.Left, env)
-		e.OrKnown = !isUnknown(lt)
-		if admitsNone(lt) && !e.Symbol {
-			return c.inferDefault(e, lt, "or", env)
-		}
 		if admitsNone(lt) {
 			// Surely meant as a default: say so once, and check the rest as
 			// the `??` it should be, so no cascade follows.
@@ -372,11 +366,7 @@ func (c *checker) inferBinary(e *syntax.BinaryExpr, env map[string]types.Type) t
 		}
 		if !isUnknown(lt) && !types.Equal(lt, types.Primitive{Name: "bool"}) {
 			start, _ := e.Left.(syntax.Spanned).Bounds()
-			if e.Symbol {
-				c.report(start, "A1", "type mismatch: got %s, expected bool", lt)
-			} else {
-				c.report(start, "A1", "type mismatch: got %s, expected bool (or `T | None`, which `or` gives a default)", lt)
-			}
+			c.report(start, "A1", "type mismatch: got %s, expected bool", lt)
 		}
 		c.checkExpected(e.Right, types.Primitive{Name: "bool"}, env)
 		return types.Primitive{Name: "bool"}
@@ -399,7 +389,6 @@ func (c *checker) inferBinary(e *syntax.BinaryExpr, env map[string]types.Type) t
 // of type lt that may be None: x, or d when x is None. op is how it was
 // written, for the message.
 func (c *checker) inferDefault(e *syntax.BinaryExpr, lt types.Type, op string, env map[string]types.Type) types.Type {
-	e.OrDefault = true
 	want := withoutNone(lt)
 	switch e.Right.(type) {
 	case *syntax.ListLit, *syntax.MapLit:

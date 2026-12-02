@@ -42,36 +42,15 @@ const maxLineWidth = 100
 // closing bracket (ADR 0147) or `preserveOrder` (ADR 0148), which the parse
 // skips and the output drops.
 func Format(src string) (string, []parser.Error) {
-	out, errs, _ := FormatTyped(src, nil)
-	return out, errs
-}
-
-// FormatTyped is Format with the checker's verdict on each `or` in src,
-// keyed by its byte offset: true for a default, written `??`, false for a
-// boolean one, written `||` (ADR 0142 §5). It also returns where each `or`
-// with no verdict starts, since it can only be left as written.
-func FormatTyped(src string, ors map[int]bool) (string, []parser.Error, []lexer.Pos) {
 	file, comments, errs := parser.ParseWithComments(src)
 	for _, e := range errs {
 		if e.Rule != "G1" && !parser.FormatFixes(e) {
-			return "", errs, nil
+			return "", errs
 		}
 	}
-	var unknown []lexer.Pos
-	syntax.Inspect(file, func(n any) {
-		b, ok := n.(*syntax.BinaryExpr)
-		if !ok || b.Op != syntax.OpOr || b.Symbol {
-			return
-		}
-		if isDefault, ok := ors[b.Start.Offset]; ok {
-			b.OrKnown, b.OrDefault = true, isDefault
-			return
-		}
-		unknown = append(unknown, b.Start)
-	})
 	p := &printer{comments: comments}
 	p.printFile(file)
-	return blankAfterBlocks(dropTrailingCommas(p.out.String())), nil, unknown
+	return blankAfterBlocks(dropTrailingCommas(p.out.String())), nil
 }
 
 // dropTrailingCommas removes each `,` whose next token is `)`, `]`, `}`, or
@@ -1561,10 +1540,8 @@ func printSegment(seg syntax.Segment) string {
 // (ADR 0046).
 func Expr(e syntax.Expr) string { return printExpr(e) }
 
-// printBinary writes ADR 0142 §3's operators: `&&`, `||` for a boolean
-// `or`, and `??` for a default. An `or` the checker couldn't place stays
-// `or` (FormatTyped reports it). `??` beside `&&` or `||` gets the
-// parentheses §3 requires, which the old `or` didn't need.
+// printBinary writes ADR 0142 §3's operators: `&&`, `||`, and `??` for a
+// default, which takes parentheses around an `&&` or `||` beside it.
 func printBinary(e *syntax.BinaryExpr) string {
 	op := string(e.Op)
 	left, right := printExpr(e.Left), printExpr(e.Right)
@@ -1572,7 +1549,7 @@ func printBinary(e *syntax.BinaryExpr) string {
 	case isDefault(e):
 		op = "??"
 		left, right = groupedLogic(e.Left, left), groupedLogic(e.Right, right)
-	case e.Op == syntax.OpAnd || e.Op == syntax.OpOr && (e.Symbol || e.OrKnown):
+	case e.Op == syntax.OpAnd || e.Op == syntax.OpOr:
 		op = "&&"
 		if e.Op == syntax.OpOr {
 			op = "||"
@@ -1587,10 +1564,10 @@ func printBinary(e *syntax.BinaryExpr) string {
 	return left + " " + op + " " + right
 }
 
-// isDefault reports whether e is a `??`, or an `or` the checker found is one.
+// isDefault reports whether e is a `??`.
 func isDefault(e syntax.Expr) bool {
 	b, ok := e.(*syntax.BinaryExpr)
-	return ok && (b.Op == syntax.OpDefault || b.Op == syntax.OpOr && b.OrDefault)
+	return ok && b.Op == syntax.OpDefault
 }
 
 // groupedLogic is text, a `??` operand, in parentheses when it is an `&&`

@@ -1194,7 +1194,6 @@ type CallExpr struct {
 type NotExpr struct {
 	Span
 	Operand Expr
-	Bang    bool // written `!`
 }
 
 // NegExpr is the prefix unary `-` (ADR 0019) — kept as its own node rather
@@ -1233,17 +1232,6 @@ type BinaryExpr struct {
 	Op    BinaryOp
 	Left  Expr
 	Right Expr
-	// OrDefault is set by the checker on an `or` whose left side may be
-	// None (ADR 0099): `x or d` is x, or d when x is None. A `??` always
-	// has it.
-	OrDefault bool
-	// Symbol is an `and` or `or` written `&&` or `||` (ADR 0142 §3). A
-	// `||` is bool only.
-	Symbol bool
-	// OrKnown is set by the checker on an `or` once it knows which it is,
-	// boolean or a default (OrDefault), so `fiig fmt` can write `||` or
-	// `??` for it (ADR 0142 §5).
-	OrKnown bool
 }
 
 // MatchExpr is a `match` used as a value (ADR 0142 §2): `return match
