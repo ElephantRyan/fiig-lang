@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"strings"
 	"testing"
 
 	"fiig-lang/compiler/syntax"
@@ -143,6 +144,38 @@ func TestCaseRulesAreN1N2N3(t *testing.T) {
 	got := rules(diags)
 	if got["N1"] != 1 || got["N2"] != 2 || got["N3"] != 2 {
 		t.Errorf("got N1=%d N2=%d N3=%d, want 1, 2, 2: %+v", got["N1"], got["N2"], got["N3"], diags)
+	}
+}
+
+// A declaration's name is N1 against its kind (ADR 0051 §2.3, revised): a
+// type capitalized, logic lowercase, private members included.
+func TestDeclarationCaseIsN1(t *testing.T) {
+	files := parseAll(t,
+		"model customer {\n\tname: string;\n}",
+		"enum size {\n\tSmall\n}",
+		"rule ValidateEmail(e: string) -> bool {\n\treturn e == \"\";\n}",
+		"conversion Tidy(e: string) -> string {\n\treturn e;\n}",
+		"activity tally(n: int) -> int {\n\treturn Twice(n);\n}\n\nprivate {\n\tmodel note {\n\t\ttext: string;\n\t}\n\n\tTwice(n: int) -> int {\n\t\treturn n + n;\n\t}\n}",
+	)
+	diags := Check(files, nil)
+	var n1 []string
+	for _, d := range diags {
+		if d.Rule == "N1" {
+			n1 = append(n1, d.Msg)
+		}
+	}
+	if len(n1) != 6 {
+		t.Fatalf("got %d N1 diagnostics, want 6 (customer, size, ValidateEmail, Tidy, note, Twice): %+v", len(n1), diags)
+	}
+	if !strings.Contains(n1[0], `model "customer" must be capitalized`) {
+		t.Errorf("first N1 = %q", n1[0])
+	}
+	ok := parseAll(t,
+		"model Customer {\n\tname: string;\n}",
+		"rule validateEmail(e: string) -> bool {\n\treturn e == \"\";\n}",
+	)
+	if got := rules(Check(ok, nil))["N1"]; got != 0 {
+		t.Errorf("conforming names: got %d N1", got)
 	}
 }
 

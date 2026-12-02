@@ -22,7 +22,8 @@ import (
 //     declaration, or (§6b) a capitalized binding with a declaration.
 //   - N1: a name's case contradicts what it names — a capability group or
 //     interface not capitalized, a group alias not keeping its group's case,
-//     a package alias capitalized.
+//     a package alias capitalized, or a declaration against its kind
+//     (checkDeclCase).
 //   - N2: a member's case contradicts its kind — an enum variant not
 //     capitalized, a capability operation or interface member capitalized.
 //   - N3: a binding holding a capability is not capitalized, or one that
@@ -34,6 +35,46 @@ import (
 //   - P5: capability groups that require each other in a cycle.
 //   - P6: a model or enum field holding a capability.
 //   - P7: a gateway uses a capability other than the one it requires.
+
+// checkDeclCase is N1 for a declaration's own name (ADR 0051 §2.3, revised):
+// a type is capitalized and logic starts lowercase, so `Customer(name: n)`
+// reads as building a value and `validateEmail(email)` as running logic
+// (ADR 0050 §2.3). Capability groups, interfaces, wires and formulas groups
+// are checked with the rest of their declaration.
+func (c *checker) checkDeclCase(d syntax.Decl) {
+	var kind, name string
+	var at lexer.Pos
+	switch d := d.(type) {
+	case *syntax.ModelDecl:
+		kind, name, at = "model", d.Name, d.Start
+	case *syntax.EnumDecl:
+		kind, name, at = "enum", d.Name, d.Start
+	case *syntax.RuleDecl:
+		kind, name, at = "rule", d.Name, d.Start
+	case *syntax.ConversionDecl:
+		kind, name, at = "conversion", d.Name, d.Start
+	case *syntax.ActivityDecl:
+		kind, name, at = "activity", d.Name, d.Start
+	case *syntax.GatewayDecl:
+		kind, name, at = "gateway", d.Name, d.Start
+	case *syntax.WorkflowDecl:
+		kind, name, at = "workflow", d.Name, d.Start
+	case *syntax.HelperDecl:
+		kind, name, at = "private helper", d.Name, d.Start
+	default:
+		return
+	}
+	switch kind {
+	case "model", "enum":
+		if !isUpper(name) {
+			c.report(at, "N1", "%s %q must be capitalized; it is a type, and `%s(...)` builds a value (ADR 0051 §2.3)", kind, name, name)
+		}
+	default:
+		if isUpper(name) {
+			c.report(at, "N1", "%s %q must start lowercase; it runs logic, and a capitalized call reads as building a value (ADR 0051 §2.3)", kind, name)
+		}
+	}
+}
 
 func isUpper(name string) bool {
 	for _, r := range name {

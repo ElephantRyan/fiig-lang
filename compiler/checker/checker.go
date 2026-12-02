@@ -539,6 +539,7 @@ func checkFileIndexed(file *syntax.File, universe *types.Universe, packages, sib
 		c.universe = universe.ScopeOf(d)
 		c.entry = d // each test in a test file is its own entry (ADR 0102 §2)
 		c.preludeNameTaken(d)
+		c.checkDeclCase(d)
 		c.checkDecl(d)
 		if ad, ok := d.(*syntax.ActivityDecl); ok {
 			c.checkActivityCycle(ad)
@@ -564,6 +565,7 @@ func (c *checker) checkPrivateBlock(entry syntax.Decl, block *syntax.PrivateBloc
 	}
 	for _, m := range block.Members {
 		c.preludeNameTaken(m)
+		c.checkDeclCase(m)
 		if h, ok := m.(*syntax.HelperDecl); ok {
 			c.callerKind = kind
 			if gw, ok := entry.(*syntax.GatewayDecl); ok {

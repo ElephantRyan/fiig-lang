@@ -2,8 +2,9 @@
 
 Status: Accepted (2026-10-27, after review). The float `==` restriction was
 implemented 2026-11-02 with float itself (M1, ADR 0048), and `math.closeTo` and
-`math.isZero` the same day with ADR 0049's `math` group. Not yet implemented:
-the declaration-name case check and the `bug-classes.md` heading wording.
+`math.isZero` the same day with ADR 0049's `math` group. The declaration-name
+case check (§2.3, revised, as N1) and the `bug-classes.md` heading wording
+were implemented 2026-12-02.
 Date: 2026-10-13
 Revises: ADR 0048 (§J2), ADR 0050 (§2.1, L1)
 Settled by: ADR 0052, which closes this ADR's open question on the

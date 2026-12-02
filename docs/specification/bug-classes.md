@@ -116,7 +116,7 @@ Case in fiig is load-bearing where a reader relies on it: a lowercase dotted pre
 
 | # | Bug class | Status |
 |---|---|---|
-| N1 | A name's case contradicts what it names: a capability group or interface not capitalized, a capability-group alias not keeping its group's case (`use acme.http.Client as client`), or a package alias capitalized (`use acme.http as Http` — a package is never itself a capability) | Attested — `capability_error.fiig` (`refundDesk`); `compiler/checker`'s `TestCapabilityGroupsAcrossPackages` for both alias forms |
+| N1 | A name's case contradicts what it names: a capability group or interface not capitalized, a capability-group alias not keeping its group's case (`use acme.http.Client as client`), or a package alias capitalized (`use acme.http as Http` — a package is never itself a capability), or a declaration's name against its kind: a `model` or `enum` not capitalized, or a `rule`, `conversion`, `activity`, `gateway`, `workflow` or private helper capitalized (ADR 0051 §2.3, built 2026-12-02) | Attested — `capability_error.fiig` (`refundDesk`); `compiler/checker`'s `TestCapabilityGroupsAcrossPackages` for both alias forms, and `TestDeclarationCaseIsN1` for declaration names |
 | N2 | A member's case contradicts its kind: an enum variant not capitalized, or a capability operation or interface member capitalized | Attested — `capability_error.fiig` (`refundDesk.Issue`); `TestCaseRulesAreN1N2N3` for the enum form. The corpus already conformed. |
 | N3 | A binding holding a capability (an interface, a capability group, or a list of either) is not capitalized, or a binding holding anything else is | Attested — `capability_error.fiig` (`refundLowercase`); `TestCaseRulesAreN1N2N3` for the second direction. A capitalized binding whose type the checker can't model (an opaque capability result) is left alone. |
 
@@ -287,7 +287,7 @@ fires a workflow at times its schedule names, with the same obligation.
 | I9 | A startup route's workflow takes arguments, or the route gives any: a startup route has no caller to supply them (ADR 0124 §1) | Attested — `TestStartupRouteBugClasses` |
 | I10 | A startup route's `within` isn't a positive duration such as `"10s"` (ADR 0124 §6) | Attested — `TestStartupRouteBugClasses` |
 
-## Explicitly out of scope (not statically checkable)
+## Explicitly out of scope (not statically checkable, or not the checker's business)
 
 Some §3 statements read like rules but aren't things a compiler can reject —
 worth naming so they aren't mistaken for missing catalog entries:
