@@ -7,12 +7,13 @@
       "source": "builtin:bundled/postgres",
       "capabilities": [
         "Socket"
-      ]
+      ],
+      "origin": "https://github.com/ElephantRyan/fiig-lang/tree/main/compiler/stdlib/bundled/postgres (maintained by degeneratedevelopment.com; bundled with the toolchain, ADR 0152)"
     },
     {
       "path": "examples.sqlrelay",
       "version": "1.0.0",
-      "hash": "sha256:f8d36f7b7a417610bb618ef257dc815c40e5296dda551b194b19f4eccec8d0cf",
+      "hash": "sha256:82351b76917f69ccafd5b45be464ea708db75750bad65fc700b4741fcfc625b6",
       "source": "examples/sql-relay",
       "capabilities": [
         "Socket"
@@ -21,7 +22,6 @@
     {
       "path": "fiig.sql",
       "version": "1.0.0",
-      "hash": "sha256:862b42bd36f034873c1a8e900f6daef9c0d45e41f8cc4280788a20efc95afc70",
       "source": "builtin:sql"
     }
   ]

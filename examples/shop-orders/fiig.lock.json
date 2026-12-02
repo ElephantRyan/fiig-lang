@@ -4,13 +4,13 @@
     {
       "path": "shop.kernel",
       "version": "1.0.0",
-      "hash": "sha256:af28262e76ab7598a1b2510a0dbd63d0408deefd8bdd6d6b7309211b0ae9d75f",
+      "hash": "sha256:8c976ff5221e9318c2a82b98f6247f03c1ae74f718094e4da8fd1d5256ec4f47",
       "source": "examples/shop-kernel"
     },
     {
       "path": "shop.payments",
       "version": "1.0.0",
-      "hash": "sha256:5de16a131043bca595c1e63f85845d1553c7f674135bbc2d0d924b16050f9d9b",
+      "hash": "sha256:6339d9a5dd3d8a410bc90cdb0aa303bb7031edde8135233be1c2d4496536c509",
       "source": "examples/shop-payments",
       "capabilities": [
         "Database"

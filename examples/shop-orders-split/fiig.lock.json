@@ -4,7 +4,6 @@
     {
       "path": "fiig.http",
       "version": "1.0.0",
-      "hash": "sha256:e16a61617c4712048fb88bae830ca0d127c39b4a7f4d394a7ee800b9c1def0c8",
       "source": "builtin:http",
       "capabilities": [
         "Socket"
@@ -13,7 +12,7 @@
     {
       "path": "shop.kernel",
       "version": "1.0.0",
-      "hash": "sha256:af28262e76ab7598a1b2510a0dbd63d0408deefd8bdd6d6b7309211b0ae9d75f",
+      "hash": "sha256:8c976ff5221e9318c2a82b98f6247f03c1ae74f718094e4da8fd1d5256ec4f47",
       "source": "examples/shop-kernel"
     }
   ]

@@ -4,7 +4,7 @@
     {
       "path": "acme.http",
       "version": "1.0.0",
-      "hash": "sha256:2789cb6e72b04b54f809ae16eecdb3e6a4343a6b6f2139b84f5c3f45166071f2",
+      "hash": "sha256:4aea6b77b048e0292ba65ba8d507bcdd3f84f52231ad93531f0a6cd2d6864caf",
       "source": "examples/acme-http",
       "capabilities": [
         "Socket"
@@ -13,25 +13,25 @@
     {
       "path": "acme.payments",
       "version": "1.0.0",
-      "hash": "sha256:16c5c80de0a97277d0c0f8532e877aa5ff1da04e796244281bbd891ba75a3697",
+      "hash": "sha256:22c02d1fc48c554d610cf12657eca193aa95ef483963439e9b4a9322cc8b1905",
       "source": "examples/acme-payments"
     },
     {
       "path": "acme.square",
       "version": "1.0.0",
-      "hash": "sha256:33922d11235a911bf544a0125762bb0e51b70ec2bb509b3a3fe3823461dda25a",
+      "hash": "sha256:24f41914a5095a6f8f5bde760405c5601b7943af91de537051551f2b89da69db",
       "source": "examples/acme-square"
     },
     {
       "path": "acme.stripe",
       "version": "1.0.0",
-      "hash": "sha256:decc09eae71e89e2ae0566f1b2e6bed5df70f6564b6a7e7e353c5a75754dfaa1",
+      "hash": "sha256:812c1e2184d45321ee19c986cdb7eed2f6ed7596ffe586139e5bacd0612a99a4",
       "source": "examples/acme-stripe"
     },
     {
       "path": "checkout.core",
       "version": "1.0.0",
-      "hash": "sha256:5096b0211874cdf56e8c59c91f53ae8499230bbbb10783e69370c169410a322f",
+      "hash": "sha256:29aa9638220d7049822ebaa7708f4465c9d77daa0face6dfc19074db74a835c5",
       "source": "examples/checkout-core",
       "capabilities": [
         "Socket"
