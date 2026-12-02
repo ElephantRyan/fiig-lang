@@ -142,7 +142,7 @@ func TestPostgresPreparesAChangedStatementAgain(t *testing.T) {
 	server.mu.Unlock()
 
 	stale[numbered] = true
-	tx, f := pool.Begin(context.Background(), "")
+	tx, f := pool.Begin(context.Background(), runtime.TxOptions{})
 	if f != nil {
 		t.Fatal(f)
 	}

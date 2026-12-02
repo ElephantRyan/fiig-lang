@@ -172,7 +172,7 @@ func TestLivePostgresStatementCacheSurvivesSchemaChanges(t *testing.T) {
 	if f := pgExecute(p, "ALTER TABLE "+table+" ADD COLUMN d int"); f != nil {
 		t.Fatal(f)
 	}
-	tx, f := pool.Begin(context.Background(), "")
+	tx, f := pool.Begin(context.Background(), runtime.TxOptions{})
 	if f != nil {
 		t.Fatal(f)
 	}

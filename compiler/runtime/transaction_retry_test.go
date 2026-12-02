@@ -26,10 +26,10 @@ func (db *flakyDB) Call(_ context.Context, method string, args []Value) (Value, 
 	return Int(1), nil
 }
 
-func (db *flakyDB) Begin(_ context.Context, isolation string) (Tx, *Fault) {
+func (db *flakyDB) Begin(_ context.Context, opts TxOptions) (Tx, *Fault) {
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	db.begins = append(db.begins, isolation)
+	db.begins = append(db.begins, opts.Isolation)
 	db.pending = nil
 	return flakyTx{db}, nil
 }

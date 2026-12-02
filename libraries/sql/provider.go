@@ -34,6 +34,7 @@ package sql
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"strings"
@@ -76,17 +77,22 @@ func (p *Provider) Validate(ctx context.Context, query string) error {
 // returned Tx instead of back to Provider, so writes are visible to
 // later reads in the same block (fiig-lang.md §3.8) for exactly the same
 // reason database/sql's own *sql.Tx works that way.
-func (p *Provider) Begin(ctx context.Context, isolation string) (runtime.Tx, *runtime.Fault) {
-	opts := &sql.TxOptions{}
-	switch isolation {
+func (p *Provider) Begin(ctx context.Context, txOpts runtime.TxOptions) (runtime.Tx, *runtime.Fault) {
+	opts := &sql.TxOptions{ReadOnly: txOpts.ReadOnly}
+	switch txOpts.Isolation {
 	case "serializable":
 		opts.Isolation = sql.LevelSerializable
 	case "repeatableRead":
 		opts.Isolation = sql.LevelRepeatableRead
 	}
 	// SQLite's transactions are already serializable, and its drivers
-	// refuse other levels (ADR 0088 §6).
+	// refuse other levels (ADR 0088 §6). It has no read-only transaction:
+	// `readOnly` is `PRAGMA query_only` on the transaction's own
+	// connection, turned off again before the pool reuses it (ADR 0119 §5).
 	if strings.Contains(fmt.Sprintf("%T", p.db.Driver()), "sqlite") {
+		if txOpts.ReadOnly {
+			return p.beginQueryOnly(ctx)
+		}
 		opts = nil
 	}
 	tx, err := p.db.BeginTx(ctx, opts)
@@ -96,13 +102,54 @@ func (p *Provider) Begin(ctx context.Context, isolation string) (runtime.Tx, *ru
 	return &txHandle{tx: tx}, nil
 }
 
-type txHandle struct{ tx *sql.Tx }
+// beginQueryOnly is a SQLite `readOnly` transaction on a connection of its
+// own, set query_only for the transaction's length.
+func (p *Provider) beginQueryOnly(ctx context.Context) (runtime.Tx, *runtime.Fault) {
+	conn, err := p.db.Conn(ctx)
+	if err != nil {
+		return nil, dbFault("begin transaction", err)
+	}
+	if _, err := conn.ExecContext(ctx, "PRAGMA query_only = ON"); err != nil {
+		_ = conn.Close()
+		return nil, dbFault("begin transaction", err)
+	}
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		releaseQueryOnly(conn)
+		return nil, dbFault("begin transaction", err)
+	}
+	return &txHandle{tx: tx, conn: conn}, nil
+}
+
+// releaseQueryOnly turns query_only off and returns conn to the pool, or,
+// when it can't be turned off, has the pool discard conn instead: SQLite
+// doesn't roll the setting back with the transaction.
+func releaseQueryOnly(conn *sql.Conn) {
+	if _, err := conn.ExecContext(context.Background(), "PRAGMA query_only = OFF"); err != nil {
+		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+	}
+	_ = conn.Close()
+}
+
+// txHandle is an open transaction; conn is set for a SQLite `readOnly`
+// one, whose connection is set back when it ends.
+type txHandle struct {
+	tx   *sql.Tx
+	conn *sql.Conn
+}
+
+func (t *txHandle) end() {
+	if t.conn != nil {
+		releaseQueryOnly(t.conn)
+	}
+}
 
 func (t *txHandle) Call(ctx context.Context, method string, args []runtime.Value) (runtime.Value, *runtime.Fault) {
 	return dispatch(ctx, t.tx, method, args)
 }
 
 func (t *txHandle) Commit() *runtime.Fault {
+	defer t.end()
 	if err := t.tx.Commit(); err != nil {
 		return dbFault("commit", err)
 	}
@@ -110,6 +157,7 @@ func (t *txHandle) Commit() *runtime.Fault {
 }
 
 func (t *txHandle) Rollback() *runtime.Fault {
+	defer t.end()
 	if err := t.tx.Rollback(); err != nil {
 		return runtime.Faultf("rollback: %v", err)
 	}

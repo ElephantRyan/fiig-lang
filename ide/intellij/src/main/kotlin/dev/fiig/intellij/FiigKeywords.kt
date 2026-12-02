@@ -41,6 +41,7 @@ object FiigKeywords {
         "retry",
         "return",
         "rule",
+        "savepoint",
         "transaction",
         "use",
         "while",

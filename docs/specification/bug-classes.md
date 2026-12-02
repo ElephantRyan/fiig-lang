@@ -1,7 +1,7 @@
 # Bug-class catalog
 
 Status: Milestone 0 complete (23/25 attested at close). As of 2026-12-02
-the catalog numbers 119 classes: 117 attested, A5 deferred, and K3 withdrawn
+the catalog numbers 122 classes: 120 attested, A5 deferred, and K3 withdrawn
 (ADR 0151). The catalog stays open as later milestones identify new bug
 classes.
 
@@ -78,6 +78,9 @@ outright, not deferred. See "Explicitly out of scope" below for why.
 | C2 | A `transaction` block nests inside another | Attested — `transaction_error.fiig` (`doubleReserve`) |
 | C4 | A gateway whose capability doesn't match the `transaction` block's named capability is called inside it (the general case C1 is one instance of — any gateway from a second capability, not just a network one) | §3.8 "one transaction block controls exactly one transactional capability" — Attested — `transaction_error.fiig` (`createAndEmailInTransaction`) |
 | C5 | A workflow or activity is called from inside a `transaction` block | §3.8 "general workflow calls are ... prohibited inside transaction blocks" — distinct from C1 (gateways). ADR 0044 made a workflow call illegal everywhere (B8), so the activity case is what keeps this class independently attested; an activity may *contain* a transaction block, so letting one be *called* inside another would nest one — Attested — `transaction_error.fiig` (`changeEmailAndReread`, calling `summarizeCustomer`) |
+| C6 | A `savepoint` outside a `transaction` block (ADR 0119 §2): it belongs to the transaction around it | Attested — `compiler/checker`'s `TestSavepointMistakes` |
+| C7 | A `savepoint` inside a `concurrent` body (ADR 0119 §2): a transaction's savepoints are one stack on its one connection | Attested — `TestSavepointMistakes` |
+| C8 | A `readOnly` transaction block calls its capability's `execute`, directly or through a gateway of that capability whose body or private helper does (ADR 0119 §4); writes the checker can't see fault in the database | Attested — `TestSavepointMistakes`, `TestAReadOnlyGatewayMayNotExecute` |
 
 ## D. Concurrency errors
 

@@ -51,6 +51,7 @@ var Scopes = map[string]string{
 	"retry":       "keyword.control",
 	"exit":        "keyword.control",
 	"transaction": "keyword.control",
+	"savepoint":   "keyword.control",
 	"concurrent":  "keyword.control",
 
 	"use": "keyword.control.import",

@@ -16,6 +16,10 @@ import (
 // means "no expectation" (a non-producing position) — still infers e for
 // its own errors, just doesn't compare the result to anything.
 func (c *checker) checkExpected(e syntax.Expr, expected types.Type, env map[string]types.Type) {
+	if sp, ok := e.(*syntax.SavepointExpr); ok {
+		c.checkSavepoint(sp, expected, env)
+		return
+	}
 	if m, ok := e.(*syntax.MatchExpr); ok && expected != nil {
 		c.checkMatchValueArms(m)
 		c.checkMatchStmt(m.Match, c.declReturn, expected, env)
@@ -150,6 +154,8 @@ func (c *checker) inferExprType(e syntax.Expr, env map[string]types.Type) types.
 		return c.negate(e, env)
 	case *syntax.BinaryExpr:
 		return c.inferBinary(e, env)
+	case *syntax.SavepointExpr:
+		return c.checkSavepoint(e, nil, env)
 	case *syntax.TryExpr:
 		return c.inferTry(e, env)
 	case *syntax.ParenExpr:

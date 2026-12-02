@@ -138,6 +138,8 @@ func CollectExprCallNames(e Expr, out map[string]bool) {
 		CollectExprCallNames(e.Right, out)
 	case *TryExpr:
 		CollectExprCallNames(e.Operand, out)
+	case *SavepointExpr:
+		CollectExprCallNames(e.Call, out)
 	case *ParenExpr:
 		CollectExprCallNames(e.Inner, out)
 	case *ListLit:
@@ -288,6 +290,8 @@ func walkExpr(e Expr, visit func(Expr)) {
 		walkExpr(e.Right, visit)
 	case *TryExpr:
 		walkExpr(e.Operand, visit)
+	case *SavepointExpr:
+		walkExpr(e.Call, visit)
 	case *ParenExpr:
 		walkExpr(e.Inner, visit)
 	case *ListLit:

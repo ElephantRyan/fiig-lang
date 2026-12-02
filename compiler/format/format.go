@@ -1157,6 +1157,9 @@ func (p *printer) printStmt(s syntax.Stmt) {
 		if s.Isolation != "" {
 			head += " " + s.Isolation
 		}
+		if s.ReadOnly {
+			head += " readOnly"
+		}
 		if s.Attempts != 0 {
 			head += fmt.Sprintf(" retry(attempts: %d)", s.Attempts)
 		}
@@ -1274,6 +1277,8 @@ func canWrap(e syntax.Expr) bool {
 		return len(e.Elems) > 0
 	case *syntax.TryExpr:
 		return canWrap(e.Operand)
+	case *syntax.SavepointExpr:
+		return canWrap(e.Call)
 	case *syntax.ListForm:
 		return canWrap(e.Body)
 	}
@@ -1295,6 +1300,8 @@ func (p *printer) wrapValue(prefix string, e syntax.Expr) {
 	case *syntax.TryExpr:
 		p.wrapValue(prefix, e.Operand)
 		p.out.WriteString("?")
+	case *syntax.SavepointExpr:
+		p.wrapValue(prefix+"savepoint ", e.Call)
 	case *syntax.ListForm:
 		fmt.Fprintf(&p.out, "%s%s(%s in %s):", prefix, e.Form, e.Var, printExpr(e.Iterable))
 		p.out.WriteByte('\n')
@@ -1601,6 +1608,8 @@ func printExpr(e syntax.Expr) string {
 		return printBinary(e)
 	case *syntax.TryExpr:
 		return printExpr(e.Operand) + "?"
+	case *syntax.SavepointExpr:
+		return "savepoint " + printExpr(e.Call)
 	case *syntax.MatchExpr:
 		return "match " + printExpr(e.Match.Subject) + " { ... }"
 	case *syntax.ParenExpr:

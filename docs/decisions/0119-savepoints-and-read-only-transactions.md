@@ -1,8 +1,10 @@
 # ADR 0119: Savepoints and Read-Only Transactions
 
 Status: Accepted (2026-11-21; the owner chose a separate `savepoint` word
-over nesting `transaction` blocks, and `readOnly`). Not implemented yet:
-the build was paused 2026-11-21, partly done.
+over nesting `transaction` blocks, and `readOnly`). Amended 2026-12-02, by
+the owner: a savepoint wraps one call, not a block, since ADR 0142 §2 made
+a block's last line never its value (§1-§3, Alternatives). Implemented
+2026-12-02; see Implementation notes.
 Date: 2026-11-21
 Answers: ADR 0088 open questions 1 (savepoints) and 2 (read-only
 transactions).
@@ -20,14 +22,14 @@ are good and reports the ones that aren't. Each row is a few statements:
 gateway importOrder(row: OrderRow) -> Result<string, ImportError>
     requires Database
 {
-    Database.execute("INSERT INTO orders (id, customer) VALUES (?, ?)", row.id, row.customer)
-    for line in row.lines {
-        if line.quantity < 1 {
-            return Err(ImportError.BadQuantity(row.id))
+    Database.execute("INSERT INTO orders (id, customer) VALUES (?, ?)", row.id, row.customer);
+    for (line in row.lines) {
+        if (line.quantity < 1) {
+            return Err(ImportError.BadQuantity(row.id));
         }
-        Database.execute("INSERT INTO order_lines (order_id, sku, quantity) VALUES (?, ?, ?)", row.id, line.sku, line.quantity)
+        Database.execute("INSERT INTO order_lines (order_id, sku, quantity) VALUES (?, ?, ?)", row.id, line.sku, line.quantity);
     }
-    return Ok(row.id)
+    return Ok(row.id);
 }
 ```
 
@@ -81,23 +83,21 @@ in fiig, `transaction` always means a real `BEGIN` and a real `COMMIT`.
 
 ```fiig
 transaction Database serializable readOnly retry(attempts: 3) {
-    totals = readTotals(day)
-    details = readDetails(day)
+    totals = readTotals(day);
+    details = readDetails(day);
 }
 
-count: int = 0
-rejected: List<ImportError> = []
+count: int = 0;
+rejected: List<ImportError> = [];
 transaction Database {
-    for row in rows {
-        imported = savepoint {
-            importOrder(row)
-        }
-        match imported {
+    for (row in rows) {
+        imported = savepoint importOrder(row);
+        match (imported) {
             Ok(_) -> {
-                count = count + 1
-            }
+                count = count + 1;
+            },
             Err(e) -> {
-                rejected = append(rejected, e)
+                rejected = append(rejected, e);
             }
         }
     }
@@ -107,13 +107,19 @@ transaction Database {
 ```ebnf
 transaction-block ::= 'transaction' identifier [ isolation ] [ 'readOnly' ] [ 'retry' '(' 'attempts' ':' integer-literal ')' ] block
 isolation         ::= 'serializable' | 'repeatableRead'
-savepoint-expr    ::= 'savepoint' block
+savepoint-expr    ::= 'savepoint' call
 ```
 
 The clauses are in that order, each optional: what the transaction is
 (isolation, then read-only), then how it's run (retry). `fiig fmt` writes
 them so, and the parser reports another order. `readOnly` is a contextual
 word, a keyword only there, like the isolation words.
+
+**A savepoint wraps one call** (amended 2026-12-02). The unit that can be
+undone is a call: a gateway, or anything else that returns a `Result`.
+Several steps that succeed or fail together are one gateway, which then
+has a name, a catalog card and a test of its own. `savepoint { ... }` is a
+parse error naming this form.
 
 `savepoint` is a reserved keyword. As a contextual word it would be
 ambiguous: `match savepoint {` could be a match on a local named
@@ -129,63 +135,27 @@ ambiguous: `match savepoint {` could be a match on a local named
 - **Not in a `concurrent` body** (C7). A connection's savepoints are a
   stack: two workers taking turns on the transaction's one connection
   would release or roll back each other's.
-- **As the whole value of a statement:** `x = savepoint { }`,
-  `x: Result<T, E> = savepoint { }`, `return savepoint { }`, or alone.
-  A `match` on it binds it first. Alone, its `Result` is dropped, which is
-  F1 as for any other.
-- **Inside another savepoint**, which Postgres and SQLite both nest.
-- `break` and `continue` don't cross a savepoint's body, as they don't
-  cross a transaction's (L1, L2).
+- **As the whole value of a statement:** `x = savepoint f(...);`,
+  `x: Result<T, E> = savepoint f(...);`, `return savepoint f(...);`, or
+  alone. A `match` on it binds it first. Alone, its `Result` is dropped,
+  which is F1 as for any other.
 
 ### 3. What a savepoint does
 
-A savepoint is a value: its body ends with an expression of type
-`Result<T, E>`, and that is the savepoint's value.
+A savepoint's value is its call's `Result`, unchanged. The call runs
+between `SAVEPOINT` and `RELEASE SAVEPOINT`:
 
-| How the body ends | The database | The value |
+| The call | The database | The value |
 |---|---|---|
-| its last expression is `Ok(...)` | `RELEASE SAVEPOINT` | that `Ok` |
-| its last expression is `Err(...)` | `ROLLBACK TO SAVEPOINT`, then `RELEASE` | that `Err` |
-| a `?` in the body hits an `Err` | `ROLLBACK TO SAVEPOINT`, then `RELEASE` | that `Err` |
-| `return` with an `Err` | `ROLLBACK TO SAVEPOINT`, then `RELEASE` | the declaration returns it, and the transaction then rolls back by its own rule |
-| `return` with anything else | `RELEASE SAVEPOINT` | the declaration returns it, and the transaction commits |
-| a fault | nothing | the fault; the transaction rolls back whole |
+| returns `Ok(...)` | `RELEASE SAVEPOINT` | that `Ok` |
+| returns `Err(...)` | `ROLLBACK TO SAVEPOINT`, then `RELEASE` | that `Err` |
+| faults | nothing | the fault; the transaction rolls back whole |
 
-**`?` stops at the savepoint.** Inside a savepoint's body, a `?` that hits
-an `Err` ends the savepoint, not the declaration, so a unit of several
-calls reads as one:
-
-```fiig
-moved = savepoint {
-    debit(from, amount)?
-    credit(to, amount)?
-    Ok(amount)
-}
-```
-
-This is the one change to what `?` means, and it is what makes a
-savepoint useful. If an `Err` from inside left the transaction as well,
-the transaction would roll back with it and the savepoint would have
-saved nothing; skipping a bad row needs the failure to stop at the
-savepoint. fiig has no `try`/`catch` to stop it with (fiig-lang.md §3.6),
-so the savepoint is the boundary, as Rust's `try` blocks are for `?` and
-Diesel's nested transaction is for its closure's `Err`. The rule is the
-transaction block's own (ADR 0088, `compiler/runtime/transaction.go`):
-`Err` undoes the work, anything else keeps it; the savepoint then gives
-the `Err` back as a value instead of passing it on. `?` inside a
-`concurrent` body in the savepoint keeps its meaning there.
-
-`return` still means the declaration. A savepoint is rolled back when the
-`return` carries an `Err`, as the transaction around it will be.
-
-**Locals are restored with the database.** A savepoint rolled back puts
-back the reassignable locals its body changed, as a retried transaction
-does between attempts (ADR 0088 §4), so a count kept inside one counts
-only what was kept.
-
-The body's last statement must be an expression: a savepoint has no other
-way to produce its value. Its type is that expression's, or the type the
-binding names when the expression is a bare `Ok(...)` or `Err(...)`.
+Nothing else changes meaning. A `?` inside the call stops at the call's own
+boundary, as it does everywhere, so the `Err` it returns is the call's
+value and the savepoint's. The amended form needs no rule of its own for
+`?` or `return`, and no restoring of locals: the call can't assign the
+caller's.
 
 ### 4. Read-only transactions
 
@@ -231,10 +201,9 @@ raise. A `deferrable` word is open question 3.
 ## Consequences
 
 - Lexer: `savepoint` is reserved. Parser and AST: `TransactionStmt` gains
-  `ReadOnly`; a new `SavepointExpr`; `TryExpr` gains `Savepoint`, set on
-  every `?` in a savepoint's body outside a `concurrent` body.
-- `fiig fmt` writes `readOnly` in §1's order and a savepoint as a block.
-- Checker: C6, C7, C8; the savepoint's body must end with a `Result`.
+  `ReadOnly`; a new `SavepointExpr` holding its call.
+- `fiig fmt` writes `readOnly` in §1's order.
+- Checker: C6, C7, C8; a savepoint's call must return a `Result`.
 - `TransactionalProvider.Begin` takes `TxOptions{Isolation, ReadOnly}`.
 - Runtime: a savepoint runs through the active transaction's `execute`.
 
@@ -250,6 +219,13 @@ raise. A `deferrable` word is open question 3.
 - **A savepoint handle** (`sp = Database.savepoint()`, then
   `Database.rollbackTo(sp)`), as JDBC does. Manual, and the release is
   forgotten on the path nobody tested.
+- **A savepoint block whose last line is its value** (this ADR as first
+  accepted). ADR 0142 §2 then made a block's last line never its value,
+  and a `?` inside the block would have had to stop at the savepoint, the
+  one place `?` meant something else. Wrapping one call keeps both rules
+  whole; a unit of several steps becomes a gateway.
+- **A savepoint block that gives its value with `yield`.** Keeps several
+  steps inline, at the cost of a keyword and the changed `?`.
 - **Ok-wrapping the body's last value**, as Rust's `try` blocks do. Then
   `savepoint { importOrder(row) }` would be a `Result` inside a `Result`;
   fiig writes `Ok(...)`.
@@ -261,14 +237,45 @@ raise. A `deferrable` word is open question 3.
 
 ## Open questions
 
-1. A `match` as a savepoint body's last statement, each arm producing the
-   `Result`. The checker's producing rule ties an arm's value to the
-   declaration's return type today.
-2. The `Err` type of a savepoint ending in a bare `Ok(...)` with no type
-   from context: the checker could take it from the body's `?` operands.
-3. `deferrable`, for long serializable reports (§6).
-4. Sending `readOnly` transactions to a standby (ADR 0084's pool).
-5. ADR 0087 §3's savepoint for a handled conflict has the same problem in
+1. `deferrable`, for long serializable reports (§6).
+2. Sending `readOnly` transactions to a standby (ADR 0084's pool).
+3. ADR 0087 §3's savepoint for a handled conflict has the same problem in
    a `concurrent` body that C7 rules out for `savepoint`.
-6. C8 follows gateways called by name. A capability group's gateway, or
+4. C8 follows gateways called by name. A capability group's gateway, or
    another package's, is caught by the database at run time.
+
+(The first version's questions 1 and 2, about a block's last statement and
+its `Err` type, went with the block.)
+
+## Implementation notes (2026-12-02)
+
+Built from scratch on alpha.4.2; the paused 2026-11-21 build was for the
+block form, and only its C8 walk (`gatewayWrites`) carried over.
+
+- **Lexer and parser.** `savepoint` is a keyword (`KwSavepoint`), and the
+  IntelliJ and TextMate keyword lists are regenerated. `savepoint` takes a
+  postfix expression that must be a call; `savepoint { ... }` and
+  `savepoint name` are errors naming §1's form. `readOnly` after `retry`,
+  or an isolation word after `readOnly`, is an error naming the order.
+- **Checker** (`compiler/checker/savepoint.go`). A statement marks the
+  savepoint that is its whole value; anywhere else is an error. C6 when no
+  transaction block is open, C7 inside a `concurrent` body, and an error
+  when the call's type isn't a `Result`. C8 is reported where a `readOnly`
+  block calls a gateway of its capability whose body, or a private helper
+  it calls, uses `execute`, and where the block itself calls `execute`.
+- **Runtime.** `TransactionalProvider.Begin` takes `TxOptions{Isolation,
+  ReadOnly}`. The interpreter runs a savepoint on the open transaction's
+  connection as ADR 0087 §3's conflict savepoint does
+  (`fiig_savepoint_N`). The driver provider (`com.degeneratedevelopment.postgres`)
+  appends ` READ ONLY` to `BEGIN`; `libraries/sql` passes `ReadOnly` to
+  `database/sql`, and on SQLite runs the transaction on a connection of
+  its own with `PRAGMA query_only = ON`, set back off before the pool
+  reuses it, or discarded when it can't be.
+- **Tests.** `compiler/checker`'s `TestASavepointInATransactionChecks`,
+  `TestSavepointMistakes` and `TestAReadOnlyGatewayMayNotExecute`; the
+  parser's and `fiig fmt`'s; `libraries/sql`'s
+  `TestASavepointUndoesOneRowAndKeepsTheRest` (§Context's import against
+  real SQLite: the bad row's order and first line are undone, the others
+  commit) and `TestAReadOnlyTransactionReadsAndRefusesAWrite` (including
+  that the connection is writable afterwards); and
+  `TestLivePostgresReadOnlyAndSavepoints` against the dogfood Postgres.

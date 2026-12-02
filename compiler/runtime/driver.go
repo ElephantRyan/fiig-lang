@@ -653,7 +653,7 @@ func (p *DriverProvider) Close() {
 
 // Begin pins one connection for a transaction block and starts it with
 // BEGIN (§5).
-func (p *DriverProvider) Begin(ctx context.Context, isolation string) (Tx, *Fault) {
+func (p *DriverProvider) Begin(ctx context.Context, opts TxOptions) (Tx, *Fault) {
 	if f := p.resolve(); f != nil {
 		return nil, f
 	}
@@ -662,11 +662,14 @@ func (p *DriverProvider) Begin(ctx context.Context, isolation string) (Tx, *Faul
 		return nil, f
 	}
 	begin := "BEGIN"
-	switch isolation {
+	switch opts.Isolation {
 	case "serializable":
 		begin = "BEGIN ISOLATION LEVEL SERIALIZABLE"
 	case "repeatableRead":
 		begin = "BEGIN ISOLATION LEVEL REPEATABLE READ"
+	}
+	if opts.ReadOnly {
+		begin += " READ ONLY" // ADR 0119 §5
 	}
 	if _, keep, f := p.run(ctx, pc, "transaction Database", begin, nil); f != nil {
 		p.finish(ctx, pc, keep)

@@ -202,6 +202,7 @@ func (c *checker) checkBlock(b *syntax.Block, declReturn types.Type, env map[str
 
 func (c *checker) checkStmt(s syntax.Stmt, declReturn types.Type, env map[string]types.Type) {
 	c.declReturn = declReturn
+	c.markSavepointPlace(s)
 	switch s := s.(type) {
 	case *syntax.Binding:
 		c.checkBinding(s, env)
@@ -291,18 +292,19 @@ func (c *checker) checkTransactionStmt(s *syntax.TransactionStmt, declReturn typ
 	if s.AttemptsPos != (lexer.Pos{}) && s.Attempts < 1 {
 		c.report(s.AttemptsPos, "", "transaction %s retries with attempts: %d; attempts counts every run, the first included, so it must be at least 1 (ADR 0088 §4)", s.Capability, s.Attempts)
 	}
-	saved := c.activeTransaction
-	c.activeTransaction = s.Capability
+	saved, savedReadOnly := c.activeTransaction, c.activeReadOnly
+	c.activeTransaction, c.activeReadOnly = s.Capability, s.ReadOnly
 	savedLoops := c.loops
 	c.loops = nil
 	c.checkBlock(s.Body, declReturn, childEnv(env), false)
 	c.loops = savedLoops
-	c.activeTransaction = saved
+	c.activeTransaction, c.activeReadOnly = saved, savedReadOnly
 }
 
 // checkProducingStmt is the final statement of a producing block.
 func (c *checker) checkProducingStmt(s syntax.Stmt, declReturn types.Type, env map[string]types.Type) {
 	c.declReturn = declReturn
+	c.markSavepointPlace(s)
 	switch s := s.(type) {
 	case *syntax.ReturnStmt:
 		c.checkReturnValue(s, declReturn, env)

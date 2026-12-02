@@ -38,6 +38,9 @@ func (c *checker) callPrimitive(name, op string, args []syntax.Arg, start lexer.
 // other kind (ADR 0068 §4). Any other primitive is touched only by a
 // gateway that requires it (ADR 0010).
 func (c *checker) checkPrimitiveCaller(name, op string, start lexer.Pos) {
+	if c.activeReadOnly && name == c.activeTransaction && op == "execute" {
+		c.report(start, "C8", "transaction %s readOnly may not call %s.execute, which writes; drop readOnly, or move the write out of the block (ADR 0119 §4)", name, name)
+	}
 	// ADR 0091 §5: Clock.sleep moves a test's clock forward. Program code
 	// has no sleep, since it would hold a request or a worker for nothing.
 	if name == "Clock" && op == "sleep" && c.callerKind != kindTest {

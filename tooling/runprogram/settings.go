@@ -80,7 +80,7 @@ func (s *DatabaseSettings) write(ctx context.Context, change []runtime.Value) *r
 	var tx runtime.Tx
 	if t, ok := s.db.(runtime.TransactionalProvider); ok {
 		var f *runtime.Fault
-		if tx, f = t.Begin(ctx, ""); f != nil {
+		if tx, f = t.Begin(ctx, runtime.TxOptions{}); f != nil {
 			return f
 		}
 		exec = tx

@@ -966,6 +966,8 @@ type TransactionStmt struct {
 	// Isolation is "serializable", "repeatableRead", or "" for the
 	// database's default (ADR 0088 §6).
 	Isolation string
+	// ReadOnly is `readOnly`: the transaction may not write (ADR 0119 §4).
+	ReadOnly bool
 	// Attempts is retry(attempts: N)'s N, or 0 with no retry (§1).
 	Attempts int64
 	// AttemptsPos is where N is written, for the checker.
@@ -1242,6 +1244,14 @@ type MatchExpr struct {
 	Match *MatchStmt
 }
 
+// SavepointExpr is `savepoint call(...)` (ADR 0119 §1): the call runs
+// inside a savepoint of the enclosing transaction, released when it returns
+// Ok and rolled back to when it returns Err, which is then its value.
+type SavepointExpr struct {
+	Span
+	Call *CallExpr
+}
+
 // TryExpr is the postfix `?` (error propagation).
 type TryExpr struct {
 	Span
@@ -1394,6 +1404,7 @@ func (*MatchExpr) exprNode()      {}
 func (*NegExpr) exprNode()        {}
 func (*BinaryExpr) exprNode()     {}
 func (*TryExpr) exprNode()        {}
+func (*SavepointExpr) exprNode()  {}
 func (*ParenExpr) exprNode()      {}
 func (*ListLit) exprNode()        {}
 func (*BytesLit) exprNode()       {}

@@ -58,7 +58,7 @@ Structural keywords — reserved, part of the grammar below:
 model  enum  rule  conversion  activity  gateway  workflow  adapter
 interface  capability  formulas  formula  config
 requires  use  as  return  if  not  match  transaction  concurrent  retry
-in  limit  attempts  command  preserveOrder  private
+savepoint  in  limit  attempts  command  preserveOrder  private
 ```
 
 `interface` and `capability` (ADR 0043) join the declaration-start keywords
@@ -904,9 +904,19 @@ rule call instead is already legal syntax, just unattested so far.
 ### Transaction blocks
 
 ```ebnf
-transaction-block ::= 'transaction' identifier [ isolation ] [ 'retry' '(' 'attempts' ':' integer-literal ')' ] block
+transaction-block ::= 'transaction' identifier [ isolation ] [ 'readOnly' ] [ 'retry' '(' 'attempts' ':' integer-literal ')' ] block
 isolation         ::= 'serializable' | 'repeatableRead'
+savepoint-expr    ::= 'savepoint' call
 ```
+
+ADR 0119: `readOnly` is contextual too, and comes after the isolation and
+before `retry`. A write inside faults; the checker reports C8 where it can
+see one. `savepoint importOrder(row)` runs one call inside a savepoint of
+the enclosing transaction: an `Err` it returns rolls the database back to
+the savepoint and is the savepoint's value, so the transaction carries on.
+A savepoint is a statement's whole value (`x = savepoint f(...);`,
+`return savepoint f(...);`), inside a transaction block (C6) and outside a
+`concurrent` body (C7).
 
 ADR 0088: the isolation words are contextual, keywords only here. With
 `retry`, a block that ends in a `DatabaseConflict.Retryable` the program

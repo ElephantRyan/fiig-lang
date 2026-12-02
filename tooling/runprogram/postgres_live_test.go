@@ -3,6 +3,7 @@ package runprogram
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,7 +81,7 @@ func TestLivePostgresCancelsAStatementPastItsDeadline(t *testing.T) {
 func TestLivePostgresCancelsAStatementInATransaction(t *testing.T) {
 	p := livePostgres(t, nil)
 	const sleep = "SELECT pg_sleep(9)"
-	tx, f := p.(*runtime.DriverProvider).Begin(context.Background(), "")
+	tx, f := p.(*runtime.DriverProvider).Begin(context.Background(), runtime.TxOptions{})
 	if f != nil {
 		t.Fatal(f)
 	}
@@ -100,5 +101,53 @@ func TestLivePostgresCancelsAStatementInATransaction(t *testing.T) {
 	}
 	if running != 0 {
 		t.Errorf("%d backends still run %s two seconds after the deadline", running, sleep)
+	}
+}
+
+// ADR 0119 §5: `readOnly` is BEGIN ... READ ONLY, where a write faults with
+// 25006, and a savepoint's statements run on the transaction's connection.
+func TestLivePostgresReadOnlyAndSavepoints(t *testing.T) {
+	p := livePostgres(t, nil)
+	dp := p.(*runtime.DriverProvider)
+	ctx := context.Background()
+	for _, sql := range []string{"DROP TABLE IF EXISTS fiig_adr0119", "CREATE TABLE fiig_adr0119 (id TEXT PRIMARY KEY)"} {
+		if _, f := p.Call(ctx, "execute", []runtime.Value{runtime.Str(sql)}); f != nil {
+			t.Fatal(f)
+		}
+	}
+	t.Cleanup(func() { p.Call(ctx, "execute", []runtime.Value{runtime.Str("DROP TABLE IF EXISTS fiig_adr0119")}) })
+
+	ro, f := dp.Begin(ctx, runtime.TxOptions{Isolation: "serializable", ReadOnly: true})
+	if f != nil {
+		t.Fatal(f)
+	}
+	if _, f := ro.Call(ctx, "queryOne", []runtime.Value{runtime.Str("SELECT count(*) AS n FROM fiig_adr0119")}); f != nil {
+		t.Fatalf("a read in a readOnly transaction: %v", f)
+	}
+	if _, f := ro.Call(ctx, "execute", []runtime.Value{runtime.Str("INSERT INTO fiig_adr0119 VALUES ('x')")}); f == nil || !strings.Contains(f.Message, "read-only") {
+		t.Fatalf("a write in a readOnly transaction: %v, want Postgres's read-only refusal", f)
+	}
+	ro.Rollback()
+
+	tx, f := dp.Begin(ctx, runtime.TxOptions{})
+	if f != nil {
+		t.Fatal(f)
+	}
+	for _, sql := range []string{
+		"INSERT INTO fiig_adr0119 VALUES ('kept')",
+		"SAVEPOINT fiig_savepoint_live",
+		"INSERT INTO fiig_adr0119 VALUES ('undone')",
+		"ROLLBACK TO SAVEPOINT fiig_savepoint_live",
+		"RELEASE SAVEPOINT fiig_savepoint_live",
+	} {
+		if _, f := tx.Call(ctx, "execute", []runtime.Value{runtime.Str(sql)}); f != nil {
+			t.Fatalf("%s: %v", sql, f)
+		}
+	}
+	if f := tx.Commit(); f != nil {
+		t.Fatal(f)
+	}
+	if n := liveCount(t, p, "SELECT count(*) AS n FROM fiig_adr0119"); n != 1 {
+		t.Errorf("%d rows, want 1: the savepoint's insert rolled back, the transaction's kept", n)
 	}
 }

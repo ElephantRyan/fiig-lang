@@ -231,7 +231,7 @@ func apply(ctx context.Context, db runtime.CapabilityProvider, pf pendingFile) (
 	var tx runtime.Tx
 	if t, ok := db.(runtime.TransactionalProvider); ok {
 		var f *runtime.Fault
-		if tx, f = t.Begin(ctx, ""); f != nil {
+		if tx, f = t.Begin(ctx, runtime.TxOptions{}); f != nil {
 			return false, f
 		}
 		exec = tx
@@ -298,7 +298,7 @@ func moveHistory(ctx context.Context, db runtime.CapabilityProvider, from, to st
 	var tx runtime.Tx
 	if t, ok := db.(runtime.TransactionalProvider); ok {
 		var f *runtime.Fault
-		if tx, f = t.Begin(ctx, ""); f != nil {
+		if tx, f = t.Begin(ctx, runtime.TxOptions{}); f != nil {
 			return f
 		}
 		exec = tx

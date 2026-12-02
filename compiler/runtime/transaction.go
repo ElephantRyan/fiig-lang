@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"fiig-lang/compiler/syntax"
 )
@@ -26,9 +27,17 @@ type Tx interface {
 // transaction semantics exist to fall back *to*.
 type TransactionalProvider interface {
 	CapabilityProvider
-	// Begin opens a transaction at isolation: "serializable",
-	// "repeatableRead", or "" for the database's default (ADR 0088 §6).
-	Begin(ctx context.Context, isolation string) (Tx, *Fault)
+	// Begin opens a transaction with the block's options.
+	Begin(ctx context.Context, opts TxOptions) (Tx, *Fault)
+}
+
+// TxOptions is what a transaction block's header says.
+type TxOptions struct {
+	// Isolation is "serializable", "repeatableRead", or "" for the
+	// database's default (ADR 0088 §6).
+	Isolation string
+	// ReadOnly is `readOnly`: a write inside faults (ADR 0119 §4).
+	ReadOnly bool
 }
 
 // activeTx is a context value: the Tx currently open for one specific
@@ -60,6 +69,41 @@ func lookupActiveTx(ctx context.Context, capability string) (Tx, bool) {
 		return nil, false
 	}
 	return v.tx, true
+}
+
+// currentTx is the transaction open in ctx, whatever its capability: a
+// savepoint names none, and belongs to the block around it (ADR 0119 §2).
+func currentTx(ctx context.Context) (Tx, bool) {
+	v, ok := ctx.Value(activeTxKey{}).(activeTx)
+	return v.tx, ok
+}
+
+// evalSavepoint is `savepoint call(...)` (ADR 0119 §3): the call runs
+// between SAVEPOINT and RELEASE, and an Err it returns, or one a `?` in its
+// arguments returns, rolls the database back to the savepoint first. A
+// fault does nothing here: the transaction rolls back whole.
+func (in *Interp) evalSavepoint(ctx context.Context, e *syntax.SavepointExpr, env *Env) (Value, bool, *Fault) {
+	tx, ok := currentTx(ctx)
+	if !ok {
+		return nil, false, Faultf("savepoint at %s is outside a transaction block", e.Start)
+	}
+	name := "fiig_savepoint_" + strconv.FormatInt(savepointSeq.Add(1), 10)
+	if _, f := tx.Call(ctx, "execute", []Value{Str("SAVEPOINT " + name)}); f != nil {
+		return nil, false, f
+	}
+	v, earlyReturn, f := in.evalExpr(ctx, e.Call, env)
+	if f != nil {
+		return nil, false, f
+	}
+	if rv, isResult := v.(Result); isResult && !rv.Ok {
+		if _, rf := tx.Call(ctx, "execute", []Value{Str("ROLLBACK TO SAVEPOINT " + name)}); rf != nil {
+			return nil, false, rf
+		}
+	}
+	if _, rf := tx.Call(ctx, "execute", []Value{Str("RELEASE SAVEPOINT " + name)}); rf != nil {
+		return nil, false, rf
+	}
+	return v, earlyReturn, nil
 }
 
 // evalTransaction implements `transaction Capability { ... }` (§3.8) against
@@ -123,7 +167,7 @@ func retryable(f *Fault) bool {
 // runTransactionOnce is one attempt: Begin, the block, then Commit or
 // Rollback by how it finished.
 func (in *Interp) runTransactionOnce(ctx context.Context, txProvider TransactionalProvider, s *syntax.TransactionStmt, env *Env, producingHere bool) (Value, bool, *Fault) {
-	tx, fault := txProvider.Begin(ctx, s.Isolation)
+	tx, fault := txProvider.Begin(ctx, TxOptions{Isolation: s.Isolation, ReadOnly: s.ReadOnly})
 	if fault != nil {
 		return nil, false, fault
 	}

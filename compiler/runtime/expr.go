@@ -115,6 +115,8 @@ func (in *Interp) evalExpr(ctx context.Context, e syntax.Expr, env *Env) (Value,
 		return rv, true, nil
 	case *syntax.ParenExpr:
 		return in.evalExpr(ctx, e.Inner, env)
+	case *syntax.SavepointExpr:
+		return in.evalSavepoint(ctx, e, env)
 	case *syntax.BytesLit:
 		return in.evalBytesLit(ctx, e, env)
 	case *syntax.MapLit:

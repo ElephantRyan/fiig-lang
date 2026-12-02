@@ -41,10 +41,11 @@ doesn't have to discover them.
   query whose call timed out is cancelled with a CancelRequest and its
   connection discarded (ADR 0084 §3a); each connection caches up to
   `statementCacheSize` prepared statements (ADR 0085 §3b).
-- **No savepoints or read-only transactions** in fiig source (ADR 0088
-  open questions); isolation levels and retrying a whole transaction are
-  `transaction Database serializable retry(attempts: N)`. Two packages
-  bound to one database get a pool each (ADR 0084 open question 4).
+- **A savepoint wraps one call** (`savepoint importOrder(row)`, ADR
+  0119): several steps undone together are one gateway. `readOnly`
+  (`transaction Database serializable readOnly retry(attempts: N)`) has no
+  `DEFERRABLE`, and isn't sent to a standby. Two packages bound to one
+  database get a pool each (ADR 0084 open question 4).
 - **Queries are checked against the schema only on request.** A query's rows
   read into the row type its context gives (ADR 0082), and `fiig check
   -schema` (ADR 0131) applies the migrations to an in-memory SQLite database

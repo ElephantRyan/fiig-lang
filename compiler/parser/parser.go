@@ -2253,6 +2253,16 @@ func (p *Parser) parseTransactionStmt() *syntax.TransactionStmt {
 	if p.atContextual("serializable") || p.atContextual("repeatableRead") {
 		s.Isolation = p.advance().Text
 	}
+	// ADR 0119 §1: what the transaction is (isolation, then readOnly),
+	// then how it's run (retry).
+	if p.atContextual("readOnly") {
+		p.advance()
+		s.ReadOnly = true
+		if p.atContextual("serializable") || p.atContextual("repeatableRead") {
+			p.errorf(p.cur().Start, "write the isolation level before `readOnly`: `transaction %s %s readOnly` (ADR 0119 §1)", s.Capability, p.cur().Text)
+			s.Isolation = p.advance().Text
+		}
+	}
 	if p.at(lexer.KwRetry) {
 		p.advance()
 		p.expect(lexer.LParen)
@@ -2263,6 +2273,12 @@ func (p *Parser) parseTransactionStmt() *syntax.TransactionStmt {
 		s.AttemptsPos = countTok.Start
 		if n, err := syntax.IntValue(countTok.Text); err == nil {
 			s.Attempts = n
+		}
+		if p.atContextual("readOnly") || p.atContextual("serializable") || p.atContextual("repeatableRead") {
+			p.errorf(p.cur().Start, "write `%s` before `retry`: what the transaction is, then how it's run (ADR 0119 §1)", p.cur().Text)
+			if p.advance().Text == "readOnly" {
+				s.ReadOnly = true
+			}
 		}
 	}
 	s.Body = p.parseBlock()
@@ -2456,6 +2472,24 @@ func (p *Parser) parseMultiplicative() syntax.Expr {
 // unary minus binds looser than postfix access/calls, tighter than
 // multiplicative, same as every C-family language.
 func (p *Parser) parseUnary() syntax.Expr {
+	if p.at(lexer.KwSavepoint) {
+		// ADR 0119 §1: a savepoint wraps one call.
+		start := p.advance().Start
+		if p.at(lexer.LBrace) {
+			// The block form ADR 0119 first had: its value was its last
+			// line, which ADR 0142 §2 rules out.
+			p.errorf(start, "a savepoint wraps one call, not a block: `savepoint importOrder(row)`; put several steps in one gateway and wrap that (ADR 0119 §1)")
+			block := p.parseBlock()
+			return &syntax.Ident{Span: syntax.Span{Start: start, End: block.End}, Name: syntax.ErrorName}
+		}
+		e := p.parsePostfix()
+		call, ok := e.(*syntax.CallExpr)
+		if !ok {
+			p.errorf(start, "a savepoint wraps one call: `savepoint importOrder(row)`; put several steps in one gateway and wrap that (ADR 0119 §1)")
+			return e
+		}
+		return &syntax.SavepointExpr{Span: syntax.Span{Start: start, End: call.End}, Call: call}
+	}
 	if p.at(lexer.Minus) {
 		start := p.cur().Start
 		p.advance()

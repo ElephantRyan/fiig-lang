@@ -36,6 +36,10 @@ func (c *checker) checkTransactionForGateway(gw *syntax.GatewayDecl, at lexer.Po
 	}
 	if gw.Requires != c.activeTransaction {
 		c.report(at, "C4", "transaction %s may not call %q, which requires %s", c.activeTransaction, gw.Name, gw.Requires)
+		return
+	}
+	if c.activeReadOnly && c.gatewayWrites(gw, gw.Requires) {
+		c.report(at, "C8", "transaction %s readOnly may not call %q, which writes with %s.execute; drop readOnly, or move the write out of the block (ADR 0119 §4)", c.activeTransaction, gw.Name, gw.Requires)
 	}
 }
 

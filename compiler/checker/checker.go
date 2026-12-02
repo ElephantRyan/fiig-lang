@@ -763,6 +763,13 @@ type checker struct {
 	// activeTransaction is the capability named by the transaction block currently in
 	// scope, or "" when there isn't one. Used by Category C.
 	activeTransaction string
+	// activeReadOnly is true inside a `readOnly` transaction block (ADR
+	// 0119 §4, C8).
+	activeReadOnly bool
+	// savepointPlace is the savepoint that is the whole value of the
+	// statement being checked, the one place a savepoint may be (ADR 0119
+	// §2).
+	savepointPlace *syntax.SavepointExpr
 	// loops is the stack of enclosing `for` statements in the current
 	// function, innermost last, each holding its label ("" when unlabeled).
 	// break/continue check against it (ADR 0053). It is cleared while

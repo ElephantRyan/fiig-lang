@@ -54,6 +54,7 @@ const (
 	KwTransaction
 	KwConcurrent
 	KwRetry
+	KwSavepoint // ADR 0119
 	KwIn
 	KwLimit
 	KwAttempts
@@ -133,6 +134,7 @@ var keywords = map[string]Kind{
 	"transaction":   KwTransaction,
 	"concurrent":    KwConcurrent,
 	"retry":         KwRetry,
+	"savepoint":     KwSavepoint,
 	"in":            KwIn,
 	"limit":         KwLimit,
 	"attempts":      KwAttempts,

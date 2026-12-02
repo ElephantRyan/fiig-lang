@@ -205,15 +205,15 @@
     "keyword": {
       "patterns": [
         {
-          "match": "(?<=\\.)(?<![A-Za-z0-9_])(?:activity|adapter|and|as|attempts|break|capability|cli|command|concurrent|config|continue|conversion|else|enum|exit|for|formula|formulas|gateway|http|idempotent|if|in|interface|limit|match|model|not|or|preserveOrder|private|requires|retry|return|rule|transaction|use|while|workflow)(?![A-Za-z0-9_])",
+          "match": "(?<=\\.)(?<![A-Za-z0-9_])(?:activity|adapter|and|as|attempts|break|capability|cli|command|concurrent|config|continue|conversion|else|enum|exit|for|formula|formulas|gateway|http|idempotent|if|in|interface|limit|match|model|not|or|preserveOrder|private|requires|retry|return|rule|savepoint|transaction|use|while|workflow)(?![A-Za-z0-9_])",
           "name": "variable.other.fiig"
         },
         {
-          "match": "(?<![A-Za-z0-9_])(?:activity|adapter|and|as|attempts|break|capability|cli|command|concurrent|config|continue|conversion|else|enum|exit|for|formula|formulas|gateway|http|idempotent|if|in|interface|limit|match|model|not|or|preserveOrder|private|requires|retry|return|rule|transaction|use|while|workflow)(?![A-Za-z0-9_])(?=\\.)",
+          "match": "(?<![A-Za-z0-9_])(?:activity|adapter|and|as|attempts|break|capability|cli|command|concurrent|config|continue|conversion|else|enum|exit|for|formula|formulas|gateway|http|idempotent|if|in|interface|limit|match|model|not|or|preserveOrder|private|requires|retry|return|rule|savepoint|transaction|use|while|workflow)(?![A-Za-z0-9_])(?=\\.)",
           "name": "variable.other.fiig"
         },
         {
-          "match": "(?<![A-Za-z0-9_])(?:break|concurrent|continue|else|exit|for|if|match|retry|return|transaction|while)(?![A-Za-z0-9_])",
+          "match": "(?<![A-Za-z0-9_])(?:break|concurrent|continue|else|exit|for|if|match|retry|return|savepoint|transaction|while)(?![A-Za-z0-9_])",
           "name": "keyword.control.fiig"
         },
         {
