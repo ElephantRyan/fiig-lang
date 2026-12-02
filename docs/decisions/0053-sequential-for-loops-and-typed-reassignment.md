@@ -3,7 +3,8 @@
 Status: Accepted (2026-10-16, on the author's approval of the open questions;
 see "Decisions taken at review"). Supersedes the earlier `fold` expression
 draft of this record (rejected in review). Amends ADR 0023 (see Relation to
-ADR 0023).
+ADR 0023). Amended by ADR 0142 (2026-11-21): a `for` takes its head in
+parentheses: `for (x in xs) { ... }`.
 Date: 2026-10-16
 Related: ADR 0016 (one `concurrent` syntax), ADR 0023 (no language-level
 mutation of values), ADR 0040 (`enum`), ADR 0046 §7 (list literals open).

@@ -1,6 +1,8 @@
 # ADR 0030: New `Activity` Declaration — Pure Coordination of Rules and Conversions
 
-Status: Accepted
+Status: Accepted. Its composition matrix is superseded by ADR 0044
+(2026-10-10); its `Activity` declaration stands. Amended by ADR 0054
+(2026-10-16): an activity's effects.
 Date: 2026-10-08
 
 ## Context

@@ -1,6 +1,8 @@
 # ADR 0072: The JSON Shape of an Enum and a `Result`
 
 Status: Accepted and implemented (2026-11-08; see Implementation notes)
+Amended by ADR 0080 (2026-11-16): §1-§2: an enum's JSON form is its
+variant's name.
 Date: 2026-11-08
 Related: ADR 0017 (adapter response mapping), ADR 0021 (request-body
 binding), ADR 0040 (`enum` as a general sum type), ADR 0046 (headed

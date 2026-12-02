@@ -1,6 +1,7 @@
 # ADR 0013: `if` Supports `else` and `else if`
 
-Status: Accepted
+Status: Accepted. Amended by ADR 0142 (2026-11-21): an `if` takes its
+condition in parentheses, and a statement ends with `;`.
 Date: 2026-09-22
 
 ## Context

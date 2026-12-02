@@ -7,7 +7,8 @@ Floor and transitional enforcement implemented 2026-10-14;
 the strict form of the rule waits on ADR 0043's fiig fulfillers (see
 "Implementation notes"). This record fixes the floor and the enforceable
 rule; the contract/provider declarations it depends on are specified in
-ADR 0043.
+ADR 0043. Amended by ADR 0140 (2026-11-21): `Settings` joins the closed
+primitive set.
 Date: 2026-10-10
 
 > **Amended (2026-10-26) by ADR 0060:** `TlsSocket` is no longer a separate

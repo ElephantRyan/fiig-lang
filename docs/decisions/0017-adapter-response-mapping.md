@@ -1,6 +1,7 @@
 # ADR 0017: Explicit Adapter Response Mapping, No Dedicated Reuse Syntax
 
-Status: Accepted
+Status: Accepted. Amended by ADR 0098 (2026-11-19): the OpenAPI description
+of an expression arm takes its statuses from the conversion.
 Date: 2026-09-22
 
 ## Context

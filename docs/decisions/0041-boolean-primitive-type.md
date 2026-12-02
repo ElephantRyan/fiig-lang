@@ -1,6 +1,8 @@
 # ADR 0041: `bool` Is a Real, Declarable Primitive Type
 
-Status: Accepted
+Status: Accepted. Amended by ADR 0099 (2026-11-20): `or` gives a default
+when its left side may be `None`. Amended by ADR 0142 (2026-11-21): `and`,
+`or` and `not` are `&&`, `||` and `!`, and a default is `??`.
 Date: 2026-10-10
 
 ## Context

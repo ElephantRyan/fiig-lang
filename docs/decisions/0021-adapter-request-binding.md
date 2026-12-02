@@ -1,6 +1,9 @@
 # ADR 0021: Adapter Routes Bind Path, Query, and Body Parameters Explicitly
 
-Status: Accepted
+Status: Accepted. Amended by ADR 0069 (2026-11-04): A7 narrows: a body
+declared non-JSON (`consumes`) binds raw, as a `string` or `bytes`. Amended
+by ADR 0080 (2026-11-16): a route argument read from text may be an enum, by
+its text form.
 Date: 2026-10-03
 
 ## Context

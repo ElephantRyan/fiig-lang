@@ -4,6 +4,8 @@ Status: **Accepted** (2026-10-20), **implemented** 2026-10-20 (see
 Implementation notes). Revised 2026-10-20: list equality is
 content equality, implemented with this ADR (§6); a list literal in an enum
 header is a constant when every element is (§7). No open questions remain.
+Amended by ADR 0065 (2026-10-28): A12 and A13 widen to map literals and the
+two-name `for`.
 Date: 2026-10-19
 Amends: `grammar.md` (`literal`), ADR 0046 §7 (unblocks variant aliases).
 Related: ADR 0019 (operators are `int`-only, no built-in-type special case),

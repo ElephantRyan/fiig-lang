@@ -1,6 +1,9 @@
 # ADR 0141: A Principal Is Declared Once and Named by Each Adapter
 
-Status: Accepted (2026-11-21; the owner approved it). Implemented 2026-11-21; see Implementation notes.
+Status: Accepted (2026-11-21; the owner approved it). Implemented
+2026-11-21; see Implementation notes. The `principal` keyword is superseded
+by ADR 0143 (2026-11-21): it is now `wire`, with its rules restated by
+source in ADR 0143 §3.
 Date: 2026-11-21
 Related: ADR 0137 (the principal is settled by the adapter; this amends §1
 and §2), ADR 0079 §6 (one adapter per domain), ADR 0107 (adapters call

@@ -1,6 +1,7 @@
 # ADR 0037: Organization Package Source Support
 
-Status: Accepted
+Status: Accepted. Amended by ADR 0105 (2026-11-20): a manifest belongs to a
+module, not to each package, and a folder is a package.
 Date: 2026-10-09
 
 ## Context

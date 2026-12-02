@@ -1,6 +1,7 @@
 # ADR 0009: Adapter Path Parameters Bind by Name
 
-Status: Accepted
+Status: Accepted. Amended by ADR 0080 (2026-11-16): a route argument read
+from text may be an enum, by its text form.
 Date: 2026-09-22
 
 ## Context

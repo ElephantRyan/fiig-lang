@@ -366,5 +366,5 @@ parser.
   statement, not a value. It now returns on every path.
 - **Not done here.** `fiig fmt`'s step-1 rewrite (the typed pass that told
   each `or` apart) is now unreachable, since a file with an old form no
-  longer parses; it is removed separately. Freeing `not`, `and` and `or` as
-  names is still open (Open questions).
+  longer parses; it is removed (b9593e5), with `fiig fmt -workspace`.
+  Freeing `not`, `and` and `or` as names is still open (Open questions).

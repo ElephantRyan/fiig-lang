@@ -1,6 +1,11 @@
 # ADR 0137: The Principal Is Settled by the Adapter, Before the Request Is Read
 
-Status: Accepted (2026-11-21). Implemented 2026-11-21, except §8's second source and §9's optional principal; see Implementation notes. Amended by ADR 0141: a principal may also be declared once at the top level and named by each adapter.
+Status: Accepted (2026-11-21). Implemented 2026-11-21, except §8's second
+source and §9's optional principal; see Implementation notes. Amended by ADR
+0141: a principal may also be declared once at the top level and named by
+each adapter. The `principal` keyword is superseded by ADR 0143
+(2026-11-21): it is now `wire`, with its rules restated by source in ADR
+0143 §3.
 Date: 2026-11-21
 Related: charter principle 11 (fail at the earliest point that has the
 information), principle 10 (strict about what a program says it reads), ADR
@@ -227,7 +232,7 @@ body is never read.
   and the `else` conversion's statuses among its responses. Public routes
   have none. The cookie is no longer listed as a parameter of every route,
   which closes G29.
-- **`fiig review`** (ADR 0133 item 6) shows the column.
+- **`fiig review`** (ADR 0133 item 6, still Proposed) would show the column.
 - **Tests** call a feature workflow with a principal value directly (ADR
   0103), so a test of "rate a book" no longer needs to start a session first.
   "No session is refused" becomes one test of the binder, not one line per

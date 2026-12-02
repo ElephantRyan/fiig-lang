@@ -1,6 +1,7 @@
 # ADR 0079: Domains in One Application Call Each Other Through Gateways
 
 Status: Accepted and implemented (2026-11-16; see Implementation notes)
+Amended by ADR 0105 (2026-11-20): a domain is a folder.
 Date: 2026-11-16
 Amends: ADR 0031 and ADR 0044 (B4: a gateway may not call a workflow).
 Related: ADR 0010 (a gateway requires exactly one capability), ADR 0032

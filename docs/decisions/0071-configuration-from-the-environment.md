@@ -6,7 +6,9 @@ accepted with the encoding rule, and a `Secret` allowed in rules with
 `.reveal()` held to gateways (open question 1); §5 revised to add sharing
 by import and renaming in the application manifest; §6 accepted with one
 lookup, one report, and one checklist; §7 settled ADR 0070 §1 as
-deployment input; §8 accepted with the testing note.
+deployment input; §8 accepted with the testing note. The `config` keyword is
+superseded by ADR 0143 (2026-11-21): it is now `wire`, with its rules
+restated by source in ADR 0143 §3.
 Date: 2026-11-06
 Amended by: ADR 0122 (a config may be required only `when` another says so).
 Related: ADR 0027 (capability configuration, `${NAME}` in the caps file),

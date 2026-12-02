@@ -4,7 +4,8 @@ Status: Accepted (2026-11-26, by the owner). Implemented the same day (see
 Implementation notes).
 Date: 2026-11-26
 Amends: ADR 0074 §1 (what the toolchain ships), ADR 0085 (`fiig.postgres`'s
-path), ADR 0110 (`fiig.redis`'s path).
+path), ADR 0110 (`fiig.redis`'s path), ADR 0113 (`fiig.kafka`'s path), ADR
+0121 (`fiig.s3`'s path).
 Related: ADR 0032 (package versions), ADR 0037 (package sources, `Origin`,
 no fetch), ADR 0042 (`nativeCapabilities`), ADR 0084 (drivers written in
 fiig), ADR 0138 §2 (no hash for a built-in package), ADR 0151 (the standard

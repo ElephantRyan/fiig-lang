@@ -1,6 +1,7 @@
 # ADR 0028: Rules and Conversions May Call Each Other
 
-Status: Accepted
+Status: Superseded by ADR 0029 (2026-10-08): rules call nothing, and
+conversions may call rules and conversions.
 Date: 2026-10-08
 
 ## Context

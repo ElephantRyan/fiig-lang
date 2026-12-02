@@ -1,7 +1,8 @@
 # ADR 0093: List Forms: `filter`, `map`, `groupBy`, and Aggregates
 
 Status: Accepted (2026-11-19). Implemented 2026-11-19; see Implementation
-notes.
+notes. Amended by ADR 0100 (2026-11-20): §2: a list form's body may call
+what its declaration may, minus effects.
 Date: 2026-11-19
 Amends: `grammar.md` (new forms; `sorted` keys), ADR 0065 §3 (more than
 one key; `descending` moves to the key; open question 1 closed) and §6

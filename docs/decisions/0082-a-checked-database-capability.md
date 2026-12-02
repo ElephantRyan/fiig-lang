@@ -310,7 +310,8 @@ foreclose it, since a model already names every column a query reads.
    same gap.
 3. **Declared tables** (§9; ADR 0079 open question 3), which would let
    the checker compare a query's columns with a schema and say which
-   package owns a table.
+   package owns a table. *(Answered in part by ADR 0131: `fiig check
+   -schema` compares queries with the schema the migrations build.)*
 4. **`Enum | string` fields** (ADR 0081's catch-all) in a row. Left out:
    stored data is the program's own, so a value outside the enum is a
    bug to surface, not a producer's addition to tolerate.

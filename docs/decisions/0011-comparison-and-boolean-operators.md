@@ -1,6 +1,7 @@
 # ADR 0011: Standard Comparison and Boolean Operators
 
-Status: Accepted. Precedence confirmed by ADR 0041's real example.
+Status: Accepted. Precedence confirmed by ADR 0041's real example. Amended
+by ADR 0142 (2026-11-21): `and`, `or` and `not` are `&&`, `||` and `!` (§3).
 Date: 2026-09-22
 
 ## Context

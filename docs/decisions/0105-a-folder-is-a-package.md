@@ -1,6 +1,7 @@
 # ADR 0105: A Folder Is a Package; a Module Has the Manifest
 
-Status: Accepted (2026-11-20). Implemented 2026-11-20.
+Status: Accepted (2026-11-20). Implemented 2026-11-20. Amended by ADR 0108
+(2026-11-20): a module's top-level package, and the example tree.
 Date: 2026-11-20
 Amends: ADR 0032-0037 (a manifest per package becomes a manifest per
 module), ADR 0043 §2 (`provides` moves into source), ADR 0079 (a domain is

@@ -13,7 +13,8 @@ fiig, always as a named `capability` group, local or imported; the
 "interface name resolves to a configured default" shortcut dropped; and
 §2's `HttpClient` layering example removed, because it described a path
 the rest of the ADR made illegal (§5 and ADR 0031 between them left a fiig
-Stripe no way to reach a fiig HTTP client).
+Stripe no way to reach a fiig HTTP client). Amended by ADR 0105
+(2026-11-20): §2: `provides` moves into source.
 Date: 2026-10-10
 Depends on: ADR 0042 (native floor), ADR 0044 (activity coordinates
 effects), ADR 0049 §2.5 (groups addressable as a path tail)

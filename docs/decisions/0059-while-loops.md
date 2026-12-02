@@ -1,7 +1,8 @@
 # ADR 0059: `while` Loops
 
 Status: Accepted (2026-10-25, on the author's approval: `while` is legal in
-every kind; see "Decisions taken at review").
+every kind; see "Decisions taken at review"). Amended by ADR 0142
+(2026-11-21): a `while` takes its condition in parentheses.
 Date: 2026-10-25
 Related: ADR 0042 (the native floor is the socket), ADR 0053 (`for`, typed
 reassignment, `break`/`continue`/labels), ADR 0054 (call-depth limit), ADR

@@ -1,6 +1,10 @@
 # ADR 0044: An Activity Coordinates Effects; a Workflow Is the Adapter Boundary
 
-Status: Accepted. Implemented 2026-10-14.
+Status: Accepted. Implemented 2026-10-14. Amended by ADR 0054 (2026-10-16):
+an activity's effects. Amended by ADR 0079 (2026-11-16): a gateway may not
+call a workflow (B4). Amended by ADR 0103 (2026-11-20): a test may call a
+workflow. Amended by ADR 0107 (2026-11-20): a workflow calls activities, not
+gateways.
 Date: 2026-10-10
 Supersedes: ADR 0030's composition matrix (its `Activity` declaration stands)
 

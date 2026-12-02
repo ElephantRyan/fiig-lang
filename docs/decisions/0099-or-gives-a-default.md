@@ -1,7 +1,8 @@
 # ADR 0099: `or` Gives an Optional Value a Default
 
 Status: Accepted (2026-11-20). Implemented 2026-11-20; see Implementation
-notes.
+notes. Amended by ADR 0142 (2026-11-21): a default is written `??`, and `||`
+is boolean only; `or` is a syntax error.
 Date: 2026-11-20
 Amends: ADR 0041 (`and`/`or` are bool-only).
 Related: ADR 0040 (bare-name `match` arms narrow `T | None`), ADR 0063

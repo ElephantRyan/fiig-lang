@@ -3,7 +3,8 @@
 Status: Accepted; narrowed by ADR 0049 (implemented 2026-11-02): a rule may
 call formulas, so "rules call nothing" now reads "rules call nothing that
 carries judgment or effects." Rules still may not call rules, conversions,
-activities, gateways, or workflows.
+activities, gateways, or workflows. Amended by ADR 0054 (2026-10-16): rule
+isolation, as a kind becomes a file-scoped unit with one public entry.
 Date: 2026-10-08
 Supersedes: ADR 0028
 

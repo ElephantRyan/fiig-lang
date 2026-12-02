@@ -5,7 +5,9 @@ ADR 0093: §3 takes more keys joined by `then`, `descending` moves onto each
 key, open question 1 is closed, and §6's `Map` gains `atOr`. Implemented
 2026-11-03 in four steps; see Implementation notes. Two pieces wait: a map
 literal as a constant (§5's last sentence), and a JSON object's member
-order when decoded into a `Map`, which is ADR 0062's.
+order when decoded into a `Map`, which is ADR 0062's. Amended by ADR 0100
+(2026-11-20): §3: a sort key may call what its declaration may, minus
+effects.
 Date: 2026-10-28
 Amends: `grammar.md` (map literals, `sorted` form, two-name `for`), ADR 0057
 (A12 and A13 widen).

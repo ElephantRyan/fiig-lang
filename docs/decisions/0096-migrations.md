@@ -1,7 +1,7 @@
 # ADR 0096: Migrations
 
 Status: Accepted (2026-11-20). Implemented 2026-11-19; see Implementation
-notes.
+notes. Amended by ADR 0105 (2026-11-20): migrations belong to a module.
 Date: 2026-11-19
 Related: ADR 0071 (startup refuses with every problem listed), ADR 0079
 §6a (a package's own Database binding), ADR 0082 (the Database
@@ -145,7 +145,7 @@ bound to. SQL that differs between SQLite and Postgres is open question 1.
   `migrations/0001_*.sql` and drops the gateway and its calls (GAPS G6).
 - The getting-started example does the same.
 - With the schema in files, checking queries against tables becomes
-  possible. That's its own ADR.
+  possible. That's its own ADR. *(ADR 0131: `fiig check -schema`.)*
 
 ## Open questions
 

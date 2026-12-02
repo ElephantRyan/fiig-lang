@@ -4,7 +4,9 @@ Status: Accepted (2026-11-25, by the owner). Implemented the same day (see
 Implementation notes). §7 and §8 added and built 2026-12-01, by the owner.
 Date: 2026-11-25
 Amends: ADR 0049 §2.2 (restriction 3 and its Rationale), ADR 0139 §2 (B7's
-hint).
+hint), and, by moving the standard library into `formulas` groups, ADR 0074
+and ADR 0101 (`fiig.http`), ADR 0123 (`fiig.time`) and ADR 0146
+(`fiig.jwt`).
 Related: ADR 0029 (rules don't combine decisions), ADR 0048 §2.7 (no
 `Result` in numeric crossings), ADR 0074 §6 (`http.formEncode`), ADR 0079
 (an obvious path over enforcement), ADR 0133 (`fiig review`), Hearsay GAPS

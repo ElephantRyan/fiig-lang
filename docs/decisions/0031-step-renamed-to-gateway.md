@@ -1,6 +1,7 @@
 # ADR 0031: The `step` Declaration Is Renamed to `gateway`
 
-Status: Accepted
+Status: Accepted. Amended by ADR 0079 (2026-11-16): a gateway may not call a
+workflow (B4).
 Date: 2026-10-08
 
 ## Context

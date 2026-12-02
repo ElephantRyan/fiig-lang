@@ -6,7 +6,10 @@ after one-decision-at-a-time review: §1,
 §5 (content types declared on the route, with `produces` and `consumes`)
 added in review; §6 gained eight refusals; §7's decoding details settled;
 §8 gained the localhost note, and CORS moved to its own ADR (open
-question 6).
+question 6). Amended by ADR 0080 (2026-11-16): §2: a route argument read
+from text may be an enum, by its text form. Amended by ADR 0098
+(2026-11-19): §1: a cookie argument is a security scheme in the OpenAPI
+document.
 Date: 2026-11-04
 Related: ADR 0009 and ADR 0021 (route binding by name), ADR 0017 (response
 mapping), ADR 0026 (default response, which assumed JSON), ADR 0044 (a workflow is the adapter
