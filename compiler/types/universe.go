@@ -157,10 +157,20 @@ func (u *Universe) addFileScope(f *syntax.File) []Conflict {
 			u.scopes[m] = fs
 		}
 	}
-	// ADR 0102 §2: a test file's tests share its private block.
-	for _, d := range f.Decls[1:] {
-		if _, ok := d.(*syntax.TestDecl); ok {
+	// ADR 0102 §2: a test file's tests share its private block, and so do
+	// their fakes' gateways, as the checker resolves them (Hearsay G73).
+	for i, d := range f.Decls {
+		t, ok := d.(*syntax.TestDecl)
+		if !ok {
+			continue
+		}
+		if i > 0 {
 			u.scopes[d] = fs
+		}
+		for _, fake := range t.Fakes {
+			for _, gw := range fake.Gateways {
+				u.scopes[gw] = fs
+			}
 		}
 	}
 	var conflicts []Conflict

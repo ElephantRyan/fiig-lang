@@ -332,6 +332,34 @@ private {
 	}
 }
 
+// Hearsay G73: a fake's gateway runs in its test file's scope, so it can
+// call the file's private helpers, as the checker already allowed.
+func TestAFakeCallsItsFilesPrivateHelper(t *testing.T) {
+	root := writePackage(t, withTests(map[string]string{
+		"tests/pays.fiig": `test paysThroughAHelper {
+    fake Ledger {
+        gateway record(entry: string) -> Result<None, string> {
+            return accepted(entry);
+        }
+    }
+    expect pay("o-1") is Ok(_);
+}
+
+private {
+    accepted(entry: string) -> Result<None, string> {
+        if (entry == "o-1") {
+            return Ok(None);
+        }
+        return Err(entry);
+    }
+}
+`,
+	}))
+	if code, results := runJSON(t, root); code != 0 || results["paysThroughAHelper"].Outcome != "pass" {
+		t.Fatalf("want a pass, got %d: %+v", code, results)
+	}
+}
+
 // ADR 0091 §5 (Hearsay): Clock.sleep in a test moves the test clock forward
 // at once, and code under test sees the later time.
 func TestClockSleepMovesTheTestClock(t *testing.T) {
