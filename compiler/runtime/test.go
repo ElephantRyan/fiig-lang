@@ -220,6 +220,14 @@ func (in *Interp) fakeTarget(sc scope, target []string) (*syntax.CapabilityDecl,
 // in the test's scope, and the call is counted. ok is false when the group
 // isn't faked in this test.
 func (in *Interp) fakeCall(ctx context.Context, p Provider, member string, args []syntax.Arg, env *Env) (Value, bool, *Fault, bool) {
+	return in.fakeCallWith(ctx, p, member, args, env, func(i int) (Value, bool, *Fault) {
+		return in.evalExpr(ctx, args[i].Value, env)
+	})
+}
+
+// fakeCallWith is fakeCall with each argument evaluated by eval (ADR
+// 0154 tier 1).
+func (in *Interp) fakeCallWith(ctx context.Context, p Provider, member string, args []syntax.Arg, env *Env, eval argEval) (Value, bool, *Fault, bool) {
 	run := testRunOf(ctx)
 	if run == nil {
 		return nil, false, nil, false
@@ -233,7 +241,7 @@ func (in *Interp) fakeCall(ctx context.Context, p Provider, member string, args 
 		return nil, false, Faultf("this test reaches %s.%s, which fake %s doesn't have (ADR 0091 §4)", p.Group.Name, member, f.TargetName()), true
 	}
 	fr, vals := in.newCallFrame(gw, len(gw.Params))
-	supplied, early, earlyReturn, fault := in.evalParamArgs(ctx, env, args, gw.Params, vals)
+	supplied, early, earlyReturn, fault := paramArgs(args, gw.Params, vals, eval)
 	if fault != nil || earlyReturn {
 		return early, earlyReturn, fault, true
 	}

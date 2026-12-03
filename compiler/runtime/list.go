@@ -46,9 +46,15 @@ func (in *Interp) evalAppend(ctx context.Context, e *syntax.CallExpr, env *Env) 
 	if fault != nil || earlyReturn {
 		return early, earlyReturn, fault
 	}
+	return appendValues(e, vals)
+}
+
+// appendValues is evalAppend on its arguments, evaluated.
+func appendValues(e *syntax.CallExpr, vals []Value) (Value, bool, *Fault) {
 	if len(vals) != 2 {
 		return nil, false, Faultf("append(list, element) takes exactly two arguments")
 	}
+	var fault *Fault
 	if vals, fault = placeArgs("append", types.AppendParams, len(types.AppendParams), e.Args, vals); fault != nil {
 		return nil, false, fault
 	}

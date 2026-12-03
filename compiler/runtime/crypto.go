@@ -202,12 +202,20 @@ func hmacWith(member string, newHash func() hash.Hash) cryptoFunc {
 
 // callCrypto evaluates `crypto.member(args)`.
 func (in *Interp) callCrypto(ctx context.Context, fa *syntax.FieldAccess, args []syntax.Arg, env *Env) (Value, bool, *Fault) {
+	return in.callCryptoWith(ctx, fa, args, env, func(i int) (Value, bool, *Fault) {
+		return in.evalExpr(ctx, args[i].Value, env)
+	})
+}
+
+// callCryptoWith is callCrypto with each argument evaluated by eval (ADR
+// 0154 tier 1).
+func (in *Interp) callCryptoWith(ctx context.Context, fa *syntax.FieldAccess, args []syntax.Arg, env *Env, eval argEval) (Value, bool, *Fault) {
 	m, ok := types.CryptoFormula(fa.Field)
 	body := cryptoFormulas[fa.Field]
 	if !ok || body == nil {
 		return nil, false, Faultf("the prelude crypto group has no formula %q", fa.Field)
 	}
-	vals, early, earlyReturn, fault := in.evalArgsPositional(ctx, args, env)
+	vals, early, earlyReturn, fault := argsPositional(args, eval)
 	if fault != nil || earlyReturn {
 		return early, earlyReturn, fault
 	}

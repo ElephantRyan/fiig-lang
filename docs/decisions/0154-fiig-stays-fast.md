@@ -333,3 +333,40 @@ directly.
 
 `while` is at tier 1's target of 25 ns within noise. What is left in it
 is a Go call per node and the boxing tier 2 removes.
+
+### Tier 1, step 2, second part: construction, `copy`, `append`, enums, qualified calls, map loops
+
+- **Model construction, `copy` and `append`** run their arguments
+  compiled. The tree walk and compiled code share one implementation of
+  each, which takes the way to evaluate an argument as a function
+  (`argEval`).
+- **An enum variant read by name** (`Level.Low`) is built once per place
+  it is written, the first time it runs, rather than looked up and built
+  every time. A config field is still read every time.
+- **A call through a name that isn't a local** (a capability, a group,
+  a `formulas` group, an enum's variant with fields, an imported
+  package) is dispatched as the tree walk dispatches it, with its
+  arguments compiled: each dispatch function has a `...With` form taking
+  an `argEval`, and the tree walk's form calls it with `evalExpr`.
+- **`for (key, value in m)`** over a map or a batch runs its body
+  compiled; it ran in the tree walk before.
+
+A new workload, `enums`, chooses an enum value and matches on it 100,000
+times: 40 ms and 4 allocations an iteration before this part, 26 ms and
+2 after.
+
+`.github/perf-compare.sh` against d8e969f, eight interleaved runs each:
+
+| Workload | Before | After | Change |
+|---|---|---|---|
+| build | 1.55 ms | 1.20 ms | -23% |
+| records | 4.62 ms | 3.73 ms | -19% |
+| while | 264 ms | 269 ms | +1.5% |
+| the rest | | | no significant change |
+
+Allocations a run fell from 40,136 to 30,136 for `build` and from 59,750
+to 50,005 for `records`.
+
+Still falling back: `json` calls, list forms, `sorted`, `concurrent`,
+`retry`, `savepoint`, transactions, `expect`, `HttpResponse(...)`, a
+Database query the checker typed, and a `conflicts` call.

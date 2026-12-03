@@ -34,7 +34,23 @@ func compileCall(e *syntax.CallExpr, r *resolver) cexpr {
 				}
 				return Result{Ok: ok, Value: v}, false, nil
 			}
-		case types.HttpResponseName, "copy", "append", "calls":
+		case "copy":
+			return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+				return copyWith(e, func(i int) (Value, bool, *Fault) { return args[i](in, ctx, env) })
+			}
+		case "append":
+			return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+				vals := make([]Value, len(args))
+				for i, a := range args {
+					v, earlyReturn, fault := a(in, ctx, env)
+					if fault != nil || earlyReturn {
+						return v, earlyReturn, fault
+					}
+					vals[i] = v
+				}
+				return appendValues(e, vals)
+			}
+		case types.HttpResponseName, "calls":
 			return nil
 		}
 		return compileDeclCall(e, callee.Name, args, fallback)
@@ -47,7 +63,7 @@ func compileCall(e *syntax.CallExpr, r *resolver) cexpr {
 			if target.Name == types.JsonGroup {
 				return nil
 			}
-			return compileMethodCall(e, target.Name, callee.Field, args, fallback, r)
+			return compileMethodCall(e, target.Name, callee.Field, args, compileQualified(e, callee, args), r)
 		case *syntax.BytesLit, *syntax.CallExpr, *syntax.ListLit, *syntax.ParenExpr, *syntax.StringLit:
 			return compileValueMethodCall(e, compileExpr(target, r), callee.Field, args, r)
 		case *syntax.FieldAccess:
@@ -59,16 +75,28 @@ func compileCall(e *syntax.CallExpr, r *resolver) cexpr {
 				return nil
 			}
 			method := compileValueMethodCall(e, compileExpr(target, r), callee.Field, args, r)
+			qualified := compileQualified(e, callee, args)
 			at := r.slotOf(root.Name)
 			return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 				if env.local(at, root.Name) == nil {
-					return fallback(in, ctx, env)
+					return qualified(in, ctx, env)
 				}
 				return method(in, ctx, env)
 			}
 		}
 	}
 	return nil
+}
+
+// compileQualified is evalQualifiedCall with the arguments compiled: a
+// call through a name that isn't a local (a capability, a group, an enum,
+// an imported package), dispatched as the tree walk dispatches it.
+func compileQualified(e *syntax.CallExpr, callee *syntax.FieldAccess, args []cexpr) cexpr {
+	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+		return in.evalQualifiedCallWith(ctx, callee, e.Args, env, func(i int) (Value, bool, *Fault) {
+			return args[i](in, ctx, env)
+		})
+	}
 }
 
 // compileDeclCall is evalIdentCall's call to a declaration: the name is
@@ -83,8 +111,11 @@ func compileDeclCall(e *syntax.CallExpr, name string, args []cexpr, fallback cex
 			return fallback(in, ctx, env)
 		}
 		decl, found := sc.universe.Lookup(name)
-		if !found || constructible(decl) {
+		if !found {
 			return fallback(in, ctx, env)
+		}
+		if constructible(decl) {
+			return constructDeclWith(decl, name, e.Args, func(i int) (Value, bool, *Fault) { return args[i](in, ctx, env) })
 		}
 		if _, isEnum := decl.(*syntax.EnumDecl); isEnum {
 			return fallback(in, ctx, env)

@@ -372,12 +372,20 @@ func isClose(a, b, relative, absolute float64) bool {
 // and landed every constant argument in it, so the form here is the one
 // whose parameters the arguments bind to and whose types the values have.
 func (in *Interp) callMath(ctx context.Context, fa *syntax.FieldAccess, args []syntax.Arg, env *Env) (Value, bool, *Fault) {
+	return in.callMathWith(ctx, fa, args, env, func(i int) (Value, bool, *Fault) {
+		return in.evalExpr(ctx, args[i].Value, env)
+	})
+}
+
+// callMathWith is callMath with each argument evaluated by eval (ADR
+// 0154 tier 1).
+func (in *Interp) callMathWith(ctx context.Context, fa *syntax.FieldAccess, args []syntax.Arg, env *Env, eval argEval) (Value, bool, *Fault) {
 	forms, ok := types.MathFormula(fa.Field)
 	body := mathFormulas[fa.Field]
 	if !ok || body == nil {
 		return nil, false, Faultf("the prelude math group has no formula %q", fa.Field)
 	}
-	vals, early, earlyReturn, fault := in.evalArgsPositional(ctx, args, env)
+	vals, early, earlyReturn, fault := argsPositional(args, eval)
 	if fault != nil || earlyReturn {
 		return early, earlyReturn, fault
 	}

@@ -31,10 +31,18 @@ func (in *Interp) formulasGroup(sc scope, name string) (*syntax.FormulasDecl, sc
 // callFormula calls `group.member(args)`, running the member in its group's
 // scope with the group active, so its body's bare calls reach its siblings.
 func (in *Interp) callFormula(ctx context.Context, g *syntax.FormulasDecl, sc scope, via, member string, args []syntax.Arg, env *Env) (Value, bool, *Fault) {
+	return in.callFormulaWith(ctx, g, sc, via, member, args, env, func(i int) (Value, bool, *Fault) {
+		return in.evalExpr(ctx, args[i].Value, env)
+	})
+}
+
+// callFormulaWith is callFormula with each argument evaluated by eval (ADR
+// 0154 tier 1).
+func (in *Interp) callFormulaWith(ctx context.Context, g *syntax.FormulasDecl, sc scope, via, member string, args []syntax.Arg, env *Env, eval argEval) (Value, bool, *Fault) {
 	f := g.Member(member)
 	if f == nil {
 		return nil, false, Faultf("formulas group %s has no formula %q", via, member)
 	}
 	sc.group = g
-	return in.evalDeclCall(ctx, sc, via+"."+member, f, args, env)
+	return in.evalDeclCallWith(ctx, sc, via+"."+member, f, args, env, eval)
 }

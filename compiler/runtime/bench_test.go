@@ -47,6 +47,7 @@ var workloads = []struct {
 	{"while", workloadWhile},
 	{"json", workloadJson},
 	{"floats", workloadFloats},
+	{"enums", workloadEnums},
 }
 
 func BenchmarkBytes(b *testing.B)   { benchWorkload(b, workloadBytes) }
@@ -58,6 +59,7 @@ func BenchmarkParse(b *testing.B)   { benchWorkload(b, workloadParse) }
 func BenchmarkWhile(b *testing.B)   { benchWorkload(b, workloadWhile) }
 func BenchmarkJson(b *testing.B)    { benchWorkload(b, workloadJson) }
 func BenchmarkFloats(b *testing.B)  { benchWorkload(b, workloadFloats) }
+func BenchmarkEnums(b *testing.B)   { benchWorkload(b, workloadEnums) }
 
 func benchWorkload(b *testing.B, build func(testing.TB) workloadRun) {
 	w := build(b)
@@ -324,6 +326,40 @@ func workloadFloats(b testing.TB) workloadRun {
     return sum;
 }`)
 	return workloadRun{in: in, entry: "squares", args: map[string]Value{"xs": List{Elems: xs}}}
+}
+
+// enums: choosing an enum value and matching on it, 100,000 times, as
+// code that dispatches on a status does.
+func workloadEnums(b testing.TB) workloadRun {
+	in := benchInterp(b, `enum Level {
+    Low,
+    Mid,
+    High
+}`, `rule levels(n: int) -> int {
+    total: int = 0;
+    i: int = 0;
+    while (i < n) {
+        level = match (i % 3) {
+            0 -> Level.Low,
+            1 -> Level.Mid,
+            _ -> Level.High
+        };
+        total = total + score(level);
+        i = i + 1;
+    }
+    return total;
+}
+
+private {
+    score(level: Level) -> int {
+        return match (level) {
+            Level.Low -> 1,
+            Level.Mid -> 2,
+            Level.High -> 3
+        }
+    }
+}`)
+	return workloadRun{in: in, entry: "levels", args: map[string]Value{"n": Int(100_000)}}
 }
 
 // BenchmarkCallsTraced is BenchmarkCalls with a tracer that wants only

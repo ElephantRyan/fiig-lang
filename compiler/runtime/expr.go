@@ -331,9 +331,17 @@ func (in *Interp) importedEnum(ctx context.Context, target syntax.Expr, env *Env
 }
 
 func (in *Interp) constructVariant(ctx context.Context, enumDecl *syntax.EnumDecl, name string, args []syntax.Arg, env *Env) (Value, bool, *Fault) {
+	return in.constructVariantWith(ctx, enumDecl, name, args, env, func(i int) (Value, bool, *Fault) {
+		return in.evalExpr(ctx, args[i].Value, env)
+	})
+}
+
+// constructVariantWith is constructVariant with each argument evaluated by eval (ADR
+// 0154 tier 1).
+func (in *Interp) constructVariantWith(ctx context.Context, enumDecl *syntax.EnumDecl, name string, args []syntax.Arg, env *Env, eval argEval) (Value, bool, *Fault) {
 	for _, v := range enumDecl.Variants {
 		if v.Name == name {
-			return in.constructEnum(ctx, enumDecl, v, args, env)
+			return in.constructEnumWith(ctx, enumDecl, v, args, env, eval)
 		}
 	}
 	return nil, false, Faultf("%s has no variant %q", enumDecl.Name, name)

@@ -124,10 +124,21 @@ func constructible(decl syntax.Decl) bool {
 // company.time's own addBusinessDays, constructing standard.time's
 // model under its own alias for it).
 func (in *Interp) constructDecl(ctx context.Context, decl syntax.Decl, displayName string, args []syntax.Arg, env *Env) (Value, bool, *Fault) {
+	return constructDeclWith(decl, displayName, args, func(i int) (Value, bool, *Fault) {
+		return in.evalExpr(ctx, args[i].Value, env)
+	})
+}
+
+// An argEval evaluates a call's argument i: the tree walk's evalExpr, or
+// compiled code's closure for it (ADR 0154 tier 1).
+type argEval func(i int) (Value, bool, *Fault)
+
+// constructDeclWith is constructDecl with each argument evaluated by eval.
+func constructDeclWith(decl syntax.Decl, displayName string, args []syntax.Arg, eval argEval) (Value, bool, *Fault) {
 	switch decl := decl.(type) {
 	case *syntax.ModelDecl:
 		names := fieldNames(decl.Fields)
-		supplied, early, earlyReturn, fault := in.evalArgs(ctx, env, args, names)
+		supplied, early, earlyReturn, fault := argsSupplied(args, names, eval)
 		if fault != nil || earlyReturn {
 			return early, earlyReturn, fault
 		}
@@ -182,6 +193,14 @@ func (in *Interp) constructDecl(ctx context.Context, decl syntax.Decl, displayNa
 // Call, below — gets full per-file alias precision); nothing here is
 // less precise than the checker already is for the identical program.
 func (in *Interp) callDeclInPackage(ctx context.Context, pkg *types.Package, alias, field string, args []syntax.Arg, env *Env) (Value, bool, *Fault) {
+	return in.callDeclInPackageWith(ctx, pkg, alias, field, args, env, func(i int) (Value, bool, *Fault) {
+		return in.evalExpr(ctx, args[i].Value, env)
+	})
+}
+
+// callDeclInPackageWith is callDeclInPackage with each argument evaluated by eval (ADR
+// 0154 tier 1).
+func (in *Interp) callDeclInPackageWith(ctx context.Context, pkg *types.Package, alias, field string, args []syntax.Arg, env *Env, eval argEval) (Value, bool, *Fault) {
 	decl, found := pkg.Universe.Lookup(field)
 	if !found {
 		return nil, false, Faultf("package %q has no declaration %q", alias, field)
@@ -197,7 +216,7 @@ func (in *Interp) callDeclInPackage(ctx context.Context, pkg *types.Package, ali
 		return nil, false, Faultf("%q is not callable", field)
 	}
 	fr, vals := in.newCallFrame(decl, len(params))
-	supplied, early, earlyReturn, fault := in.evalParamArgs(ctx, env, args, params, vals)
+	supplied, early, earlyReturn, fault := paramArgs(args, params, vals, eval)
 	if fault != nil || earlyReturn {
 		return early, earlyReturn, fault
 	}
@@ -215,12 +234,20 @@ func (in *Interp) callDeclInPackage(ctx context.Context, pkg *types.Package, ali
 }
 
 func (in *Interp) evalDeclCall(ctx context.Context, sc scope, name string, decl syntax.Decl, args []syntax.Arg, env *Env) (Value, bool, *Fault) {
+	return in.evalDeclCallWith(ctx, sc, name, decl, args, env, func(i int) (Value, bool, *Fault) {
+		return in.evalExpr(ctx, args[i].Value, env)
+	})
+}
+
+// evalDeclCallWith is evalDeclCall with each argument evaluated by eval (ADR
+// 0154 tier 1).
+func (in *Interp) evalDeclCallWith(ctx context.Context, sc scope, name string, decl syntax.Decl, args []syntax.Arg, env *Env, eval argEval) (Value, bool, *Fault) {
 	params, _, _, ok := callableShape(decl)
 	if !ok {
 		return nil, false, Faultf("%q is not callable", name)
 	}
 	fr, vals := in.newCallFrame(decl, len(params))
-	supplied, early, earlyReturn, fault := in.evalParamArgs(ctx, env, args, params, vals)
+	supplied, early, earlyReturn, fault := paramArgs(args, params, vals, eval)
 	if fault != nil || earlyReturn {
 		return early, earlyReturn, fault
 	}
@@ -233,8 +260,16 @@ func (in *Interp) evalDeclCall(ctx context.Context, sc scope, name string, decl 
 
 // evalQualifiedCall handles `Target.Field(args)`.
 func (in *Interp) evalQualifiedCall(ctx context.Context, fa *syntax.FieldAccess, args []syntax.Arg, env *Env) (Value, bool, *Fault) {
+	return in.evalQualifiedCallWith(ctx, fa, args, env, func(i int) (Value, bool, *Fault) {
+		return in.evalExpr(ctx, args[i].Value, env)
+	})
+}
+
+// evalQualifiedCallWith is evalQualifiedCall with each argument evaluated by eval (ADR
+// 0154 tier 1).
+func (in *Interp) evalQualifiedCallWith(ctx context.Context, fa *syntax.FieldAccess, args []syntax.Arg, env *Env, eval argEval) (Value, bool, *Fault) {
 	if enumDecl, ok := in.importedEnum(ctx, fa.Target, env); ok {
-		return in.constructVariant(ctx, enumDecl, fa.Field, args, env)
+		return in.constructVariantWith(ctx, enumDecl, fa.Field, args, env, eval)
 	}
 	targetIdent, ok := fa.Target.(*syntax.Ident)
 	if ok {
@@ -243,27 +278,27 @@ func (in *Interp) evalQualifiedCall(ctx context.Context, fa *syntax.FieldAccess,
 		// holds a provider (ADR 0043 §4).
 		if v, isLocal := env.Get(targetIdent.Name); isLocal {
 			if p, isProvider := v.(Provider); isProvider {
-				return in.callProvider(ctx, p, fa.Field, args, env)
+				return in.callProviderWith(ctx, p, fa.Field, args, env, eval)
 			}
 			ok = false
 		}
 	}
 	if ok {
 		if targetIdent.Name == types.MathGroup {
-			return in.callMath(ctx, fa, args, env)
+			return in.callMathWith(ctx, fa, args, env, eval)
 		}
 		if targetIdent.Name == types.CryptoGroup {
-			return in.callCrypto(ctx, fa, args, env)
+			return in.callCryptoWith(ctx, fa, args, env, eval)
 		}
 		if targetIdent.Name == types.CompressGroup {
-			return in.callCompress(ctx, fa, args, env)
+			return in.callCompressWith(ctx, fa, args, env, eval)
 		}
 		sc := in.scope(ctx)
 		if g, gsc, isFormulas := in.formulasGroup(sc, targetIdent.Name); isFormulas {
-			return in.callFormula(ctx, g, gsc, targetIdent.Name, fa.Field, args, env)
+			return in.callFormulaWith(ctx, g, gsc, targetIdent.Name, fa.Field, args, env, eval)
 		}
 		if p, isGroup := in.groupValue(sc, targetIdent.Name); isGroup {
-			return in.callProvider(ctx, p, fa.Field, args, env)
+			return in.callProviderWith(ctx, p, fa.Field, args, env, eval)
 		}
 		if decl, found := sc.universe.Lookup(targetIdent.Name); found {
 			enumDecl, ok := decl.(*syntax.EnumDecl)
@@ -272,7 +307,7 @@ func (in *Interp) evalQualifiedCall(ctx context.Context, fa *syntax.FieldAccess,
 			}
 			for _, v := range enumDecl.Variants {
 				if v.Name == fa.Field {
-					return in.constructEnum(ctx, enumDecl, v, args, env)
+					return in.constructEnumWith(ctx, enumDecl, v, args, env, eval)
 				}
 			}
 			// ADR 0129: `Level.values()`, every variant in order.
@@ -294,12 +329,12 @@ func (in *Interp) evalQualifiedCall(ctx context.Context, fa *syntax.FieldAccess,
 		// under its own Universe/Imports (callDeclInPackage), not the
 		// caller's.
 		if pkg, found := sc.imports[targetIdent.Name]; found {
-			return in.callDeclInPackage(ctx, pkg, targetIdent.Name, fa.Field, args, env)
+			return in.callDeclInPackageWith(ctx, pkg, targetIdent.Name, fa.Field, args, env, eval)
 		}
 		// Neither a declared name nor a known import alias — a
 		// capability call (Database.queryOne(...)), the only other shape
 		// this grammar position is attested to mean.
-		argVals, early, earlyReturn, fault := in.evalArgsPositional(ctx, args, env)
+		argVals, early, earlyReturn, fault := argsPositional(args, eval)
 		if fault != nil || earlyReturn {
 			return early, earlyReturn, fault
 		}
@@ -334,9 +369,9 @@ func (in *Interp) evalQualifiedCall(ctx context.Context, fa *syntax.FieldAccess,
 		return target, earlyReturn, fault
 	}
 	if p, isProvider := target.(Provider); isProvider {
-		return in.callProvider(ctx, p, fa.Field, args, env)
+		return in.callProviderWith(ctx, p, fa.Field, args, env, eval)
 	}
-	argVals, early, earlyReturn, fault := in.evalArgsPositional(ctx, args, env)
+	argVals, early, earlyReturn, fault := argsPositional(args, eval)
 	if fault != nil || earlyReturn {
 		return early, earlyReturn, fault
 	}
@@ -355,6 +390,14 @@ func (in *Interp) evalQualifiedCall(ctx context.Context, fa *syntax.FieldAccess,
 }
 
 func (in *Interp) constructEnum(ctx context.Context, enumDecl *syntax.EnumDecl, variant syntax.EnumVariant, args []syntax.Arg, env *Env) (Value, bool, *Fault) {
+	return in.constructEnumWith(ctx, enumDecl, variant, args, env, func(i int) (Value, bool, *Fault) {
+		return in.evalExpr(ctx, args[i].Value, env)
+	})
+}
+
+// constructEnumWith is constructEnum with each argument evaluated by eval (ADR
+// 0154 tier 1).
+func (in *Interp) constructEnumWith(ctx context.Context, enumDecl *syntax.EnumDecl, variant syntax.EnumVariant, args []syntax.Arg, env *Env, eval argEval) (Value, bool, *Fault) {
 	enumName := enumDecl.Name
 	if enumDecl.Header != nil {
 		consts, fault := in.headerConstants(ctx, enumDecl, variant)
@@ -363,7 +406,7 @@ func (in *Interp) constructEnum(ctx context.Context, enumDecl *syntax.EnumDecl, 
 		}
 		return EnumValue{TypeName: enumName, Variant: variant.Name, Consts: consts, Decl: enumDecl}, false, nil
 	}
-	supplied, early, earlyReturn, fault := in.evalArgs(ctx, env, args, fieldNames(variant.Fields))
+	supplied, early, earlyReturn, fault := argsSupplied(args, fieldNames(variant.Fields), eval)
 	if fault != nil || earlyReturn {
 		return early, earlyReturn, fault
 	}
@@ -385,7 +428,17 @@ func (in *Interp) evalCopy(ctx context.Context, e *syntax.CallExpr, env *Env) (V
 	if len(e.Args) == 0 {
 		return nil, false, Faultf("copy(...) requires a base value as its first argument")
 	}
-	base, earlyReturn, fault := in.evalExpr(ctx, e.Args[0].Value, env)
+	return copyWith(e, func(i int) (Value, bool, *Fault) {
+		return in.evalExpr(ctx, e.Args[i].Value, env)
+	})
+}
+
+// copyWith is evalCopy with each argument evaluated by eval.
+func copyWith(e *syntax.CallExpr, eval argEval) (Value, bool, *Fault) {
+	if len(e.Args) == 0 {
+		return nil, false, Faultf("copy(...) requires a base value as its first argument")
+	}
+	base, earlyReturn, fault := eval(0)
 	if fault != nil || earlyReturn {
 		return base, earlyReturn, fault
 	}
@@ -397,14 +450,14 @@ func (in *Interp) evalCopy(ctx context.Context, e *syntax.CallExpr, env *Env) (V
 	for k, v := range rec.Fields {
 		fields[k] = v
 	}
-	for _, a := range e.Args[1:] {
+	for i, a := range e.Args[1:] {
 		if a.Name == "" {
 			return nil, false, Faultf("copy(...) overrides must be named")
 		}
 		if _, exists := fields[a.Name]; !exists {
 			return nil, false, Faultf("%s has no field %q", rec.TypeName, a.Name)
 		}
-		v, earlyReturn, fault := in.evalExpr(ctx, a.Value, env)
+		v, earlyReturn, fault := eval(i + 1)
 		if fault != nil || earlyReturn {
 			return v, earlyReturn, fault
 		}
@@ -417,14 +470,21 @@ func (in *Interp) evalCopy(ctx context.Context, e *syntax.CallExpr, env *Env) (V
 // compiler/checker/expr.go's matchArgs), evaluating each argument
 // expression left to right as written.
 func (in *Interp) evalArgs(ctx context.Context, env *Env, args []syntax.Arg, names []string) (map[string]Value, Value, bool, *Fault) {
+	return argsSupplied(args, names, func(i int) (Value, bool, *Fault) {
+		return in.evalExpr(ctx, args[i].Value, env)
+	})
+}
+
+// argsSupplied is evalArgs with each argument evaluated by eval.
+func argsSupplied(args []syntax.Arg, names []string, eval argEval) (map[string]Value, Value, bool, *Fault) {
 	nameSet := make(map[string]bool, len(names))
 	for _, n := range names {
 		nameSet[n] = true
 	}
 	supplied := map[string]Value{}
 	posIdx := 0
-	for _, a := range args {
-		v, earlyReturn, fault := in.evalExpr(ctx, a.Value, env)
+	for i, a := range args {
+		v, earlyReturn, fault := eval(i)
 		if fault != nil || earlyReturn {
 			return nil, v, earlyReturn, fault
 		}
@@ -454,9 +514,16 @@ func (in *Interp) evalArgs(ctx context.Context, env *Env, args []syntax.Arg, nam
 // (newCallFrame's, all nil) in parameter order and leaving nil one not
 // supplied, with no maps built (ADR 0115 §5).
 func (in *Interp) evalParamArgs(ctx context.Context, env *Env, args []syntax.Arg, params []syntax.Param, vals []Value) ([]Value, Value, bool, *Fault) {
+	return paramArgs(args, params, vals, func(i int) (Value, bool, *Fault) {
+		return in.evalExpr(ctx, args[i].Value, env)
+	})
+}
+
+// paramArgs is evalParamArgs with each argument evaluated by eval.
+func paramArgs(args []syntax.Arg, params []syntax.Param, vals []Value, eval argEval) ([]Value, Value, bool, *Fault) {
 	posIdx := 0
-	for _, a := range args {
-		v, earlyReturn, fault := in.evalExpr(ctx, a.Value, env)
+	for j, a := range args {
+		v, earlyReturn, fault := eval(j)
 		if fault != nil || earlyReturn {
 			return nil, v, earlyReturn, fault
 		}
@@ -487,9 +554,16 @@ func (in *Interp) evalParamArgs(ctx context.Context, env *Env, args []syntax.Arg
 // for capability/builtin-method calls, neither of which has a declared
 // parameter list to match against.
 func (in *Interp) evalArgsPositional(ctx context.Context, args []syntax.Arg, env *Env) ([]Value, Value, bool, *Fault) {
+	return argsPositional(args, func(i int) (Value, bool, *Fault) {
+		return in.evalExpr(ctx, args[i].Value, env)
+	})
+}
+
+// argsPositional is evalArgsPositional with each argument evaluated by eval.
+func argsPositional(args []syntax.Arg, eval argEval) ([]Value, Value, bool, *Fault) {
 	vals := make([]Value, len(args))
-	for i, a := range args {
-		v, earlyReturn, fault := in.evalExpr(ctx, a.Value, env)
+	for i := range args {
+		v, earlyReturn, fault := eval(i)
 		if fault != nil || earlyReturn {
 			return nil, v, earlyReturn, fault
 		}

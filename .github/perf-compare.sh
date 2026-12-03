@@ -10,7 +10,7 @@ set -euo pipefail
 base=${1:?usage: perf-compare.sh <base commit>}
 runs=${PERF_RUNS:-10}
 limit=${PERF_LIMIT:-10}
-bench='^Benchmark(Bytes|Build|Records|Murmur2|Calls|Parse|While|Json|Floats)$'
+bench='^Benchmark(Bytes|Build|Records|Murmur2|Calls|Parse|While|Json|Floats|Enums)$'
 work=$(mktemp -d)
 trap 'git worktree remove --force "$work/base" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 

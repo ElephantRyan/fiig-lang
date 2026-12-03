@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 
 	"fiig-lang/compiler/syntax"
 )
@@ -328,13 +329,35 @@ func compileFor(s *syntax.ForStmt, r *resolver) cstmt {
 	iterable := compileExpr(s.Iterable, r)
 	// The loop variable and the body's names share one scope.
 	names := r.open()
-	varSlot := r.declare(s.Var, false)
+	varSlot, valueSlot := r.declare(s.Var, false), -1
 	if s.Value != "" {
-		r.declare(s.Value, false)
+		valueSlot = r.declare(s.Value, false)
 	}
 	body := compileStmts(s.Body, false, r)
 	r.close()
-	name, label := s.Var, s.Label
+	name, valueName, label := s.Var, s.Value, s.Label
+	// pairs is evalPairFor: `for (key, value in m)` over a map or a batch
+	// (ADR 0065 §7, ADR 0148), with `_` left unbound.
+	pairs := func(in *Interp, ctx context.Context, env *Env, entries []pair) (Value, bool, *Fault) {
+		bodyEnv := env.scratch(names)
+		for _, en := range entries {
+			if f := checkCancelled(ctx); f != nil {
+				return nil, false, f
+			}
+			bodyEnv.reset()
+			if name != "_" {
+				bodyEnv.slots[varSlot] = binding{name: name, v: en.k}
+			}
+			if valueSlot >= 0 && valueName != "_" {
+				bodyEnv.slots[valueSlot] = binding{name: valueName, v: en.v}
+			}
+			val, jumped, fault := body.run(in, ctx, bodyEnv)
+			if exit, out, outJumped, outFault := loopExit(val, jumped, fault, label); exit {
+				return out, outJumped, outFault
+			}
+		}
+		return nil, false, nil
+	}
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 		iterVal, earlyReturn, fault := iterable(in, ctx, env)
 		if fault != nil || earlyReturn {
@@ -345,9 +368,9 @@ func compileFor(s *syntax.ForStmt, r *resolver) cstmt {
 		var data []byte
 		switch it := iterVal.(type) {
 		case Map:
-			return in.evalPairFor(ctx, s, mapPairs(it), env)
+			return pairs(in, ctx, env, mapPairs(it))
 		case BatchResult:
-			return in.evalPairFor(ctx, s, batchPairs(it), env)
+			return pairs(in, ctx, env, batchPairs(it))
 		case List:
 			list, count = it.Elems, len(it.Elems)
 		case Bytes:
@@ -674,6 +697,22 @@ func compileFieldAccess(e *syntax.FieldAccess, r *resolver) cexpr {
 	switch target := e.Target.(type) {
 	case *syntax.Ident:
 		name, at := target.Name, r.slotOf(target.Name)
+		if at < 0 {
+			// Not a local: an enum's variant, or a config's field. A
+			// variant is the same value every time, so it is built once
+			// (ADR 0154 tier 1); a config is read every time.
+			var variant atomic.Pointer[Value]
+			return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+				if v := variant.Load(); v != nil {
+					return *v, false, nil
+				}
+				v, earlyReturn, fault := walk(in, ctx, env)
+				if fault == nil && !earlyReturn && in.namesEnum(ctx, name) {
+					variant.Store(&v)
+				}
+				return v, earlyReturn, fault
+			}
+		}
 		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 			if b := env.local(at, name); b != nil {
 				if rec, ok := b.v.(Record); ok {
@@ -712,6 +751,21 @@ func compileFieldAccess(e *syntax.FieldAccess, r *resolver) cexpr {
 		}
 		return in.fieldOf(ctx, v, field)
 	}
+}
+
+// namesEnum is whether name, read as evalFieldAccess reads a name that
+// isn't a local, is an enum: not a config group, and an enum declaration.
+func (in *Interp) namesEnum(ctx context.Context, name string) bool {
+	sc := in.scope(ctx)
+	if g, ok := sc.groups[name]; ok && g.Config != nil {
+		return false
+	}
+	decl, found := sc.universe.Lookup(name)
+	if !found {
+		return false
+	}
+	_, isEnum := decl.(*syntax.EnumDecl)
+	return isEnum
 }
 
 // compileNeg is unary minus, as evalExpr does it.

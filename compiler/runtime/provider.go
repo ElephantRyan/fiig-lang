@@ -74,7 +74,15 @@ func packageScope(pkg *types.Package) scope {
 // through the group directly, or `Provider.charge(...)` through a value of
 // an interface type, which is the same thing once the value is in hand.
 func (in *Interp) callProvider(ctx context.Context, p Provider, member string, args []syntax.Arg, env *Env) (Value, bool, *Fault) {
-	if v, earlyReturn, fault, faked := in.fakeCall(ctx, p, member, args, env); faked {
+	return in.callProviderWith(ctx, p, member, args, env, func(i int) (Value, bool, *Fault) {
+		return in.evalExpr(ctx, args[i].Value, env)
+	})
+}
+
+// callProviderWith is callProvider with each argument evaluated by eval (ADR
+// 0154 tier 1).
+func (in *Interp) callProviderWith(ctx context.Context, p Provider, member string, args []syntax.Arg, env *Env, eval argEval) (Value, bool, *Fault) {
+	if v, earlyReturn, fault, faked := in.fakeCallWith(ctx, p, member, args, env, eval); faked {
 		return v, earlyReturn, fault
 	}
 	gw := p.Group.Gateway(member)
@@ -82,7 +90,7 @@ func (in *Interp) callProvider(ctx context.Context, p Provider, member string, a
 		return nil, false, Faultf("capability %s has no operation %q", p.Group.Name, member)
 	}
 	fr, vals := in.newCallFrame(gw, len(gw.Params))
-	supplied, early, earlyReturn, fault := in.evalParamArgs(ctx, env, args, gw.Params, vals)
+	supplied, early, earlyReturn, fault := paramArgs(args, gw.Params, vals, eval)
 	if fault != nil || earlyReturn {
 		return early, earlyReturn, fault
 	}

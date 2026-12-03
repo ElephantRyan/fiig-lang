@@ -306,6 +306,70 @@ func TestCompiledBodiesMatchTheTreeWalk(t *testing.T) {
     }
     return out;
 }`}, "f", map[string]Value{"n": Int(3)}},
+		{"construction, copy and append", []string{`model Stamp {
+    at: int;
+}`, `model Line {
+    Stamp;
+    sku: string;
+    quantity: int;
+    note: string | None;
+}`, `rule f(n: int, xs: List<int>) -> List<string> {
+    stamp = Stamp(at: n * 1000);
+    a = Line(stamp, sku: "s-${n}", quantity: n + 1, note: "gift");
+    b = Line(Stamp: stamp, sku: "t", quantity: n - 1);
+    c = copy(a, quantity: a.quantity * 3, note: None);
+    ys = append(xs, n * 2);
+    zs = append(list: ys, element: 9);
+    return ["${a}", "${b}", "${c}", "${c.at}", "${zs}", "${xs}"];
+}`}, "f", map[string]Value{"n": Int(4), "xs": List{Elems: []Value{Int(1)}}}},
+		{"enum variants read again and again", []string{`enum Level {
+    Low,
+    High
+}`, `rule f(n: int) -> List<string> {
+    out: List<string> = [];
+    i: int = 0;
+    while (i < n) {
+        level = match (i % 2) {
+            0 -> Level.Low,
+            _ -> Level.High
+        };
+        same = level == Level.Low;
+        out = append(out, "${level} ${same}");
+        i = i + 1;
+    }
+    return out;
+}`}, "f", map[string]Value{"n": Int(5)}},
+		{"group calls and variants with fields", []string{`enum Shape {
+    Square(side: int),
+    Dot
+}`, `rule f(n: int, data: bytes) -> List<string> {
+    s = Shape.Square(side: n + 1);
+    d = Shape.Dot;
+    sum = math.addOrNone(n * 2, 9223372036854775807);
+    rest = math.floorMod(0 - n * 3, 4);
+    less = math.subOrNone(n, 100);
+    return ["${s}", "${d}", "${sum}", "${rest}", "${less}", "${math.addOrNone(n, 1)}",
+        "${crypto.sha256(<<data: bytes, n: u8>>).length()}", "${compress.gzip(data).length() > 0}"];
+}`}, "f", map[string]Value{"n": Int(5), "data": Bytes{B: []byte("abc")}}},
+		{"loops over a map", []string{`rule f(m: Map<string, int>) -> List<string> {
+    out: List<string> = [];
+    total: int = 0;
+    for (k, v in m) {
+        if (v == 2) {
+            continue;
+        }
+        doubled = v * 2;
+        total = total + doubled;
+        out = append(out, "${k}=${doubled}");
+    }
+    for (_, v in m) {
+        if (v > 2) {
+            break;
+        }
+        out = append(out, "${v}");
+    }
+    return append(out, "${total}");
+}`}, "f", map[string]Value{"m": Map{}.Put(Str("a"), Int(1)).Put(Str("b"), Int(2)).Put(Str("c"), Int(3)).Put(Str("d"), Int(4))}},
 		// ADR 0154 tier 1: nodes compiled since ADR 0115.
 		{"unary minus", []string{`rule f(a: int, x: float) -> List<string> {
     return ["${-a}", "${-(a + 1)}", "${-x}", "${-(-a)}"];

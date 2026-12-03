@@ -148,12 +148,20 @@ func decompressErr(variant string, field Value) Value {
 
 // callCompress evaluates `compress.member(args)`.
 func (in *Interp) callCompress(ctx context.Context, fa *syntax.FieldAccess, args []syntax.Arg, env *Env) (Value, bool, *Fault) {
+	return in.callCompressWith(ctx, fa, args, env, func(i int) (Value, bool, *Fault) {
+		return in.evalExpr(ctx, args[i].Value, env)
+	})
+}
+
+// callCompressWith is callCompress with each argument evaluated by eval (ADR
+// 0154 tier 1).
+func (in *Interp) callCompressWith(ctx context.Context, fa *syntax.FieldAccess, args []syntax.Arg, env *Env, eval argEval) (Value, bool, *Fault) {
 	m, ok := types.CompressFormula(fa.Field)
 	body := compressFormulas[fa.Field]
 	if !ok || body == nil {
 		return nil, false, Faultf("the prelude compress group has no formula %q", fa.Field)
 	}
-	vals, early, earlyReturn, fault := in.evalArgsPositional(ctx, args, env)
+	vals, early, earlyReturn, fault := argsPositional(args, eval)
 	if fault != nil || earlyReturn {
 		return early, earlyReturn, fault
 	}
