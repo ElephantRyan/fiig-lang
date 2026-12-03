@@ -89,27 +89,32 @@ func Main(name string, argv []string, factories runtime.FactoryRegistry) {
 	timeout := fs.Duration("timeout", 30*time.Second, "each test's deadline")
 	verbose := fs.Bool("v", false, "print every test, not only the failures")
 	jsonOut := fs.Bool("json", false, "print one JSON object per test")
+	engine := fs.String("engine", "compiled", "what runs each body: compiled, or walk for the tree walk compiled code is compared against (ADR 0154 §3)")
 	var workspaces stringList
 	fs.Var(&workspaces, "workspace", "directory to search for the package's dependencies; repeatable")
 	fs.Parse(argv)
+	if *engine != "compiled" && *engine != "walk" {
+		fmt.Fprintf(os.Stderr, "-engine is compiled or walk, not %q\n", *engine)
+		os.Exit(2)
+	}
 	if fs.NArg() > 1 {
-		fmt.Fprintln(os.Stderr, "usage: "+name+" [-run pattern] [-caps FILE] [-env-file FILE] [-timeout 30s] [-v] [-json] [-workspace DIR]... [dir]")
+		fmt.Fprintln(os.Stderr, "usage: "+name+" [-run pattern] [-caps FILE] [-env-file FILE] [-timeout 30s] [-v] [-json] [-engine compiled|walk] [-workspace DIR]... [dir]")
 		os.Exit(2)
 	}
 	root := "."
 	if fs.NArg() == 1 {
 		root = fs.Arg(0)
 	}
-	os.Exit(run(root, *pattern, *capsPath, *envFile, *timeout, *verbose, *jsonOut, workspaces, factories))
+	os.Exit(run(root, *pattern, *capsPath, *envFile, *timeout, *verbose, *jsonOut, *engine == "walk", workspaces, factories))
 }
 
 // Run is `fiig test -workspace ... root` with every other flag left at its
 // default, for a host's own tests; it returns the exit code.
 func Run(root string, workspaces []string, factories runtime.FactoryRegistry) int {
-	return run(root, "", "", "", 30*time.Second, false, false, workspaces, factories)
+	return run(root, "", "", "", 30*time.Second, false, false, false, workspaces, factories)
 }
 
-func run(root, pattern, capsPath, envFile string, timeout time.Duration, verbose, jsonOut bool, workspaces []string, factories runtime.FactoryRegistry) int {
+func run(root, pattern, capsPath, envFile string, timeout time.Duration, verbose, jsonOut, walk bool, workspaces []string, factories runtime.FactoryRegistry) int {
 	var packages types.Packages
 	var loaded *loader.Loaded
 	if loader.Wanted(root, workspaces) {
@@ -266,6 +271,9 @@ func run(root, pattern, capsPath, envFile string, timeout time.Duration, verbose
 			}
 		}
 		in := runtime.New(t.u.universe, caps)
+		if walk {
+			in.UseTreeWalk()
+		}
 		runprogram.UseConcurrency(in, root) // ADR 0149 §2: a test fans out as production does
 		in.Imports, in.Groups, in.Packages, in.Config = t.u.imports, t.u.groups, t.u.packages, config
 		// ADR 0140: each test saves settings to its own store.

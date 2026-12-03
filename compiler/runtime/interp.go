@@ -197,6 +197,11 @@ func (in *Interp) callDecl(ctx context.Context, sc scope, displayName string, de
 	return in.callDeclValues(ctx, sc, displayName, decl, vals, fr)
 }
 
+// UseTreeWalk makes in run every body with the tree walk rather than
+// compiled: the engine compiled code is compared against (ADR 0154 §3),
+// which `fiig test -engine walk` selects.
+func (in *Interp) UseTreeWalk() { in.walkOnly = true }
+
 // callDeclValues is callDecl with the arguments in parameter order, a nil
 // for one not supplied, as evalParamArgs builds them for a call in fiig
 // code (ADR 0115 §5), in fr, the frame newCallFrame gave them.

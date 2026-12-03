@@ -473,3 +473,42 @@ timing gate in §4 caught it before it landed.
 | parse | 12.2 ms (38 MB/s) | 7.12 ms (65 MB/s) | -41% |
 | murmur2 | 92.2 ms | 81.2 ms | -12% |
 | the rest | | | no significant change |
+
+### §3 and §5 built
+
+- **`fiig test -engine compiled|walk`** chooses what runs each body;
+  `walk` is the tree walk compiled code is compared against.
+- **Every `testcmd` test runs on both engines** and fails if any result
+  but its duration differs between them. That covers every package the
+  toolchain ships (`TestTheStandardLibraryPassesItsTests`) and every
+  failing-test report the suite checks; a deliberately broken string
+  interpolation in compiled code shows as three standard library tests
+  that pass on the tree walk and fail compiled.
+- **CONTRIBUTING.md** asks for a Cost section in an ADR that changes
+  what a program runs, and describes the allocation record, the timing
+  script, `FIIG_STRICT_SLOTS` and `-engine walk`.
+
+### Where this leaves the targets (2026-12-03)
+
+| Target | Before this ADR | Now | Met |
+|---|---|---|---|
+| Tier 1: `while` at 25 ns an iteration | 52 ns | 27 ns | about |
+| Tier 1: `calls` at 200 ns an iteration (two calls) | 408 ns | about 300 ns | no |
+| Tier 2: `while` at 10 ns | 52 ns | 27 ns | no |
+| Tier 2: `bytes` at 8 ns a byte | 27 ns | 17 ns | no |
+| Tier 2: `parse` at 100 MB/s | 28 to 38 MB/s | 65 MB/s | no |
+
+Every workload is faster than it was or unchanged, and a float no longer
+allocates. What is left between the closure interpreter and tier 2's
+targets is not boxing or names any more: profiles of `while` put the time
+in reading slots through a chain of dependent loads, one Go call per
+node. Two attempts to remove calls (fusing a comparison into its
+condition, and a two-leaf binding into one closure) measured no
+different and were not kept. Closing the rest is the native tier (tier
+4), or a register-style frame typed from the checker's types; either is
+its own ADR. Open question 3, when tier 4 starts, is still the owner's.
+
+Not built: tier 3's list forms as single Go loops (their bodies already
+run compiled, so little is left), vector kernels (with the numerics
+work, as §1 says), and compiling the few expressions still evaluated
+outside any body (§1, tier 1, step 3).

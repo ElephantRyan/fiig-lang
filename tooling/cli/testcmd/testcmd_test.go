@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -34,8 +35,32 @@ func runJSON(t *testing.T, root string) (int, map[string]Result) {
 	return runJSONWith(t, root, "")
 }
 
-// runJSONWith is runJSON with -env-file envFile.
+// runJSONWith is runJSON with -env-file envFile. It runs the tests with
+// both engines, compiled and the tree walk, and fails t if any result
+// differs between them but for its duration (ADR 0154 §3): every test
+// here is also a test that the two agree.
 func runJSONWith(t *testing.T, root, envFile string) (int, map[string]Result) {
+	t.Helper()
+	code, results := runEngine(t, root, envFile, false)
+	walkCode, walked := runEngine(t, root, envFile, true)
+	if walkCode != code {
+		t.Errorf("compiled exited %d, the tree walk %d", code, walkCode)
+	}
+	for name, res := range results {
+		w, ok := walked[name]
+		res.DurationMS, w.DurationMS = 0, 0
+		if !ok || !reflect.DeepEqual(res, w) {
+			t.Errorf("%s: compiled %+v, the tree walk %+v", name, res, w)
+		}
+	}
+	if len(walked) != len(results) {
+		t.Errorf("compiled ran %d tests, the tree walk %d", len(results), len(walked))
+	}
+	return code, results
+}
+
+// runEngine is one run of `fiig test -json`, on the tree walk when walk.
+func runEngine(t *testing.T, root, envFile string, walk bool) (int, map[string]Result) {
 	t.Helper()
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -56,7 +81,7 @@ func runJSONWith(t *testing.T, root, envFile string) (int, map[string]Result) {
 	}()
 	stdout := os.Stdout
 	os.Stdout = w
-	code := run(root, "", "", envFile, 5*time.Second, false, true, nil, nil)
+	code := run(root, "", "", envFile, 5*time.Second, false, true, walk, nil, nil)
 	os.Stdout = stdout
 	w.Close()
 	results := map[string]Result{}

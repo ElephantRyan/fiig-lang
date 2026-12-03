@@ -12,6 +12,11 @@ maintainer decides when it is **Accepted**. An ADR that changes an earlier
 one says so in its header (`Amends:`, `Supersedes:`), and the earlier one's
 status points back to it.
 
+An ADR that adds or changes something a program runs has a **Cost**
+section (ADR 0154 §5): what it allocates, whether that is per element or
+per call, and whether it needs to look up a local by name, or a type, at
+run time, which would rule out the interpreter's slots or a native build.
+
 A new compile-time check gets a code in
 [bug-classes.md](docs/specification/bug-classes.md) and a test that shows
 it firing. fiig has no warnings (ADR 0051): a check is an error, or it
@@ -28,6 +33,16 @@ cd libraries/sql && go test ./...
 ```
 
 Go code is formatted with `gofmt`, and `.fiig` files with `fiig fmt -w`.
+
+The interpreter's speed is checked too (ADR 0154 §4).
+`compiler/runtime/testdata/bench.json` records each workload's
+allocations, and `go test` fails when one moves; rerun with
+`-update-bench` when the change is meant, so the new number is in the
+diff. CI times every change against its base with
+`.github/perf-compare.sh`, which you can run locally. After a change to
+how locals are resolved, run the tests with `FIIG_STRICT_SLOTS=1`, which
+makes a name bound without a slot a panic, and `fiig test -engine walk`
+runs a package's tests on the tree walk to compare against.
 The examples are part of the test suite: every program under `examples/`
 must check clean, and every program under `examples/invalid-programs/`
 must produce the diagnostics it was written for.
