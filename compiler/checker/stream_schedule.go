@@ -57,7 +57,7 @@ func (c *checker) checkScheduleArgs(route *syntax.Route, wd *syntax.WorkflowDecl
 	}
 	for _, arg := range route.Args {
 		if arg.Source != "" {
-			c.report(arg.Start, "", "a schedule route's argument is the firing time; `from %s` is for http routes", arg.Source)
+			c.report(arg.Start, "", "a schedule route's argument is the firing time; `from %s` is for %s", arg.Source, sourceRoutes(arg.Source))
 			continue
 		}
 		if arg.Name != wd.Params[0].Name {

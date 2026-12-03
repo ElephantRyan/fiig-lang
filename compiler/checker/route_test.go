@@ -91,6 +91,13 @@ func TestRouteBindingErrors(t *testing.T) {
     command "read {id}" -> readOrder(id: string, token: string from header "Authorization");
 }`, "", "a cli route has no headers; `from header` is for http routes"},
 		{`adapter http a {
+    GET "/orders/{id}" -> readOrder(id: string, token: string from key)
+        produces "application/json";
+}`, "", "an http route has no element key; `from key` is for stream routes (ADR 0118 §1)"},
+		{`adapter cli a {
+    command "read {id}" -> readOrder(id: string, token: string from key);
+}`, "", "a cli route has no element key"},
+		{`adapter http a {
     POST "/orders" -> placeOrder(input: NewOrder from header "X-Order", token: string from header "Authorization", requestId: string | None from header "X-Request-Id")
         produces "application/json";
 }`, "W4", `"input" is read from a header, so it must be string, int, float, decimal, bool, or an enum without payloads, optionally | None; got NewOrder`},

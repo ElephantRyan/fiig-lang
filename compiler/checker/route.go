@@ -266,6 +266,14 @@ func routeArg(route *syntax.Route, name string) *syntax.RouteArg {
 // 0069 §1-§2): only on an HTTP route, with a path or query value's types,
 // optionally `| None`, and a name that is an HTTP token.
 func (c *checker) checkSourcedArg(arg syntax.RouteArg, t types.Type, isHTTP bool) {
+	if arg.Source == "key" {
+		kind := "a cli"
+		if isHTTP {
+			kind = "an http"
+		}
+		c.report(arg.Start, "", "%s route has no element key; `from key` is for stream routes (ADR 0118 §1)", kind)
+		return
+	}
 	if !isHTTP {
 		c.report(arg.Start, "", "a cli route has no %ss; `from %s` is for http routes", arg.Source, arg.Source)
 		return

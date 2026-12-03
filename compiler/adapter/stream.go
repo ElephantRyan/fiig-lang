@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"fiig-lang/compiler/logging"
 	"fiig-lang/compiler/runtime"
@@ -92,11 +93,14 @@ type StreamRunner struct {
 	route   *syntax.Route
 	argName string
 	argType types.Type
-	in      *runtime.Interp
-	source  *runtime.SourceProvider
-	sub     runtime.Subscription
-	enter   func(context.Context) context.Context
-	timeout time.Duration
+	// paramTypes is every parameter's type, for the arguments bound from
+	// a header or the key (ADR 0118 §2).
+	paramTypes map[string]types.Type
+	in         *runtime.Interp
+	source     *runtime.SourceProvider
+	sub        runtime.Subscription
+	enter      func(context.Context) context.Context
+	timeout    time.Duration
 	// SettleTimeout bounds one settle (10 s unless a test sets it); with
 	// the workflow's timeout it is the handleMillis the source is told
 	// (ADR 0111 §5a).
@@ -153,17 +157,20 @@ func StreamRunners(adapters []Served, u *types.Universe, in *runtime.Interp, con
 			if err != nil {
 				return nil, fmt.Errorf("stream route %q: %w", route.Path, err)
 			}
-			if len(route.Args) != 1 {
-				return nil, fmt.Errorf("stream route %q binds %d arguments, not one (I3)", route.Path, len(route.Args))
+			// The element is the one argument without `from` (ADR 0118
+			// §4), the one planRoute leaves unclaimed.
+			if plan.bodyArg == "" || len(route.Args) != len(plan.paramTypes) {
+				return nil, fmt.Errorf("stream route %q doesn't bind one element and every parameter (I3)", route.Path)
 			}
-			arg := route.Args[0].Name
+			arg := plan.bodyArg
 			out = append(out, &StreamRunner{
-				name:    fmt.Sprintf("%s source %q", a.Name(), route.Path),
-				route:   route,
-				argName: arg,
-				argType: plan.paramTypes[arg],
-				in:      in,
-				source:  source,
+				name:       fmt.Sprintf("%s source %q", a.Name(), route.Path),
+				route:      route,
+				argName:    arg,
+				argType:    plan.paramTypes[arg],
+				paramTypes: plan.paramTypes,
+				in:         in,
+				source:     source,
 				// The route names its group (ADR 0111 §3a), so moving or
 				// renaming the adapter keeps it.
 				sub:           runtime.Subscription{Source: route.Path, Group: route.Group, Consumer: consumer, Latest: route.From == "latest"},
@@ -336,9 +343,13 @@ func (r *StreamRunner) decide(ctx context.Context, d runtime.Delivery) Dispositi
 			}
 		}
 	}
+	args := map[string]runtime.Value{r.argName: arg}
+	if why := r.bindSourced(d, args); why != "" {
+		return halt("%s", why)
+	}
 	wctx, cancel := context.WithTimeout(r.enter(ctx), r.timeout)
 	defer cancel()
-	out, fault := r.in.Call(wctx, workflowName(r.route), map[string]runtime.Value{r.argName: arg})
+	out, fault := r.in.Call(wctx, workflowName(r.route), args)
 	if fault != nil {
 		return halt("the workflow faulted: %s", fault.Message)
 	}
@@ -373,6 +384,44 @@ func (r *StreamRunner) decide(ctx context.Context, d runtime.Delivery) Dispositi
 		return halt("its mapping says halt, for %s", result)
 	}
 	return halt("no arm of its mapping matched %s", result)
+}
+
+// bindSourced adds to args the arguments the route binds from the
+// element's headers and key (ADR 0118 §2-§3), or says why the element
+// halts: a value that is absent for an argument that isn't optional, or
+// isn't UTF-8 for a string, halts as a payload that doesn't decode does
+// (ADR 0111 §4).
+func (r *StreamRunner) bindSourced(d runtime.Delivery, args map[string]runtime.Value) string {
+	for _, arg := range r.route.Args {
+		if arg.Source == "" {
+			continue
+		}
+		t := r.paramTypes[arg.Name]
+		var value []byte
+		var present bool
+		what := fmt.Sprintf("header %q", arg.SourceName)
+		if arg.Source == "key" {
+			value, present, what = d.Key, d.HasKey, "key"
+		} else {
+			value, present = d.Header(arg.SourceName)
+		}
+		if !present {
+			if !runtime.IsOptional(t) {
+				return fmt.Sprintf("%s delivered it with no %s, and %s is %s; write %s | None to take elements without one (ADR 0118 §2)", r.source.Path(), what, arg.Name, t, t)
+			}
+			args[arg.Name] = runtime.None{}
+			continue
+		}
+		if isBytes(nonNone(t)) {
+			args[arg.Name] = runtime.Bytes{B: value}
+			continue
+		}
+		if !utf8.Valid(value) {
+			return fmt.Sprintf("its %s isn't UTF-8, and %s is %s; bind it as bytes to take any value (ADR 0118 §2)", what, arg.Name, t)
+		}
+		args[arg.Name] = runtime.Str(value)
+	}
+	return ""
 }
 
 // keyText is a key field's value as a log line writes it.

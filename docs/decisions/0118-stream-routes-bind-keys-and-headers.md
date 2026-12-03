@@ -1,15 +1,16 @@
 # ADR 0118: Stream Routes Bind Keys and Headers
 
 Status: Accepted (2026-11-21; the owner chose route binding over a
-metadata parameter). Not implemented yet: the build was paused
-2026-11-21, partly done.
+metadata parameter). Implemented 2026-12-02 on alpha.4.2; see
+Implementation notes. Examples are in ADR 0142's syntax, and the drivers
+are the bundled `com.degeneratedevelopment.*` packages (ADR 0152).
 Date: 2026-11-21
 Amends: ADR 0111 §1 (a delivery carries its key and headers) and §3 (a
 route binds them).
 Related: ADR 0021 (route binding, and its elimination rule), ADR 0044 (a
 workflow is the adapter boundary), ADR 0062 (play nice with foreign
 data), ADR 0069 §1-§2 (`from header` on HTTP routes), ADR 0077 (`bytes`
-binds what arrived), ADR 0110 (`fiig.redis`), ADR 0113 (the Kafka
+binds what arrived), ADR 0110 (the Redis driver), ADR 0113 (the Kafka
 producer, which already writes keys and headers), ADR 0117 (the Kafka
 consumer, whose open question 1 this answers).
 
@@ -45,9 +46,12 @@ A stream route's argument may say where it comes from: `from header
 
 ```fiig
 adapter stream OrderIntake {
-    source "orders" group "intake" from earliest key orderId
-        -> placeOrder(order: OrderPlaced, traceId: string | None from header "trace-id", orderKey: string from key) {
-        Ok(_) -> ack
+    source "orders" group "intake" from earliest key orderId -> placeOrder(
+        order: OrderPlaced,
+        traceId: string | None from header "trace-id",
+        orderKey: string from key
+    ) {
+        Ok(_) -> ack,
         Err(_) -> deadLetter "orders.failed"
     }
 }
@@ -56,7 +60,7 @@ adapter stream OrderIntake {
 ```ebnf
 stream-route ::= 'source' string-literal 'group' string-literal 'from' ( 'earliest' | 'latest' )
                  [ 'key' identifier ] '->' identifier '(' stream-args ')' stream-mapping
-stream-args  ::= stream-arg { ',' stream-arg } [ ',' ]
+stream-args  ::= stream-arg { ',' stream-arg }
 stream-arg   ::= identifier ':' type [ 'from' ( 'header' string-literal | 'key' ) ]
 ```
 
@@ -121,17 +125,17 @@ way: one element, and nothing else unbound.
 
 ```fiig
 model Delivery {
-    id: string
-    payload: bytes
-    attempt: int
-    order: string
-    key: bytes | None
-    headers: List<StreamHeader>
+    id: string;
+    payload: bytes;
+    attempt: int;
+    order: string;
+    key: bytes | None;
+    headers: List<StreamHeader>;
 }
 
 model StreamHeader {
-    name: string
-    value: bytes
+    name: string;
+    value: bytes;
 }
 ```
 
@@ -141,12 +145,13 @@ rule can read them all without the contract changing again.
 
 ### 6. Each source
 
-- **Kafka** (`fiig.kafka`): a fetched record's key, `None` for null, and
+- **Kafka** (`com.degeneratedevelopment.kafka`): a fetched record's key, `None` for null, and
   its headers in order. A header whose value is null reads as empty
   bytes (the producer's `KafkaHeader` has no null value either). A
   header whose name isn't UTF-8 is left out: no route can name it, since
   route names are fiig strings.
-- **Redis Streams** (`fiig.redis`): an entry is a flat list of fields.
+- **Redis Streams** (`com.degeneratedevelopment.redis`): an entry is a
+  flat list of fields.
   `payload` is the element (ADR 0111 §7); **every other field is a
   header**, in the entry's order. A producer writes `XADD orders *
   payload <json> trace-id abc`. A Redis entry has no key, so `key` is
@@ -188,8 +193,8 @@ can find it.
   prints them. New bug class **I11** (a header or key argument's type, or
   an empty header name); **I3** reworded (§4).
 - `fiig.stream` gains `StreamHeader` and two `Delivery` fields. Every
-  source builds them: `fiig.redis` reads entry fields, `fiig.kafka`
-  parses record keys and headers it used to skip.
+  source builds them: the Redis driver reads entry fields, the Kafka
+  driver parses record keys and headers it used to skip.
 - The runtime binds the values when it calls the workflow; `fiig run
   -replay` binds the same way.
 
@@ -200,3 +205,43 @@ can find it.
 2. **Reading every value of a repeated header**, as `List<string>`.
 3. **A source saying it has no keys**, so `fiig serve` could refuse a
    required `from key` at startup rather than at the first element.
+
+## Implementation notes (2026-12-02)
+
+Ported by hand onto alpha.4.2 from the build paused 2026-11-21, which was
+96 commits behind: the drivers had since moved into `formulas` groups and
+the bundled packages, and the syntax to ADR 0142's.
+
+- **Parser and formatter.** A route argument takes `from key`, which has
+  no name; `fiig fmt` writes it back.
+- **Checker** (`compiler/checker/stream.go`). I3 as §4 reads it: one
+  argument without `from`, and every workflow parameter bound. I11 for a
+  header or key argument that isn't `string` or `bytes`, optionally
+  `| None`, or a header with no name. A stream route also refuses
+  `from cookie`, an argument given twice, and a bare principal name; an
+  HTTP, CLI or schedule route refuses `from key`.
+- **Contract.** `fiig.stream.Delivery` gains `key` and `headers`, and the
+  package gains `StreamHeader`. The runtime reads them from what a source
+  returns (`compiler/runtime/source.go`), and the stream runner binds each
+  sourced argument before it calls the workflow, halting as §2 says
+  (`compiler/adapter/stream.go`, `bindSourced`). `fiig run -replay` goes
+  through the same `Decide`, so it binds the same way.
+- **Kafka.** `fetch`'s record reader keeps the key, `None` for a null one
+  and empty bytes for an empty one, and reads each record's headers in
+  order, leaving out a name that isn't UTF-8. Both places that build a
+  `Delivery` (`fetch.takenFrom`, `codec.recordAt`) pass them on.
+- **Redis.** `consumerGroup.streamDeliveries` gives every field but
+  `payload` as a header, in the entry's order, and no key.
+- **Tests.** The checker's `TestStreamRoutesBindHeadersAndTheKey`, and
+  `TestRouteBindingErrors` for `from key` on HTTP and CLI routes; the
+  parser's and `fiig fmt`'s; the Kafka package's record and delivery
+  tests (a null, an empty and a set key; repeated headers kept in order);
+  the Redis package's `fieldsOtherThanThePayloadAreHeaders`;
+  `tooling/runprogram`'s `TestStreamBindsHeadersAndTheKey` against the
+  in-memory Redis (a repeated header reads its last value; a missing
+  required header, and one that isn't UTF-8, halt and name the element);
+  and `TestStreamAdapterOverAKafkaConsumerGroup` against the dogfood Kafka,
+  where every attempt sees its record's `trace-id` header and key. That
+  live test's adapter also gained the `,` between mapping arms that ADR
+  0142's step 2 made required: it is skipped without a broker, so nothing
+  had run it since.

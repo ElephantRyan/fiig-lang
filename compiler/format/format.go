@@ -933,7 +933,12 @@ func printRouteArg(a syntax.RouteArg) string {
 		return a.Name
 	}
 	s := a.Name + ": " + printType(a.Type)
-	if a.Source != "" {
+	switch a.Source {
+	case "":
+	case "key":
+		// ADR 0118 §1: the key has no name.
+		s += " from key"
+	default:
 		s += " from " + a.Source + " " + strconv.Quote(a.SourceName)
 	}
 	return s

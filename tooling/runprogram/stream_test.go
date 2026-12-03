@@ -314,3 +314,58 @@ func TestStreamGroupFromLatest(t *testing.T) {
 		t.Errorf("processed new %d, old %d; want 1 and 0", redis.counter("processed:new"), redis.counter("processed:old"))
 	}
 }
+
+// ADR 0118: a route binds an entry's other fields as headers, the last of
+// a repeated one, beside the element; a Redis entry has no key. A required
+// header that is absent, or isn't UTF-8 for a string, halts.
+func TestStreamBindsHeadersAndTheKey(t *testing.T) {
+	redis := startFakeRedis(t, "pw")
+	redis.add("traced", "trace-id", "t1", "payload", `{"orderId":"o1","quantity":1}`, "tenant", "acme", "trace-id", "t2")
+	redis.add("traced", "payload", `{"orderId":"o2","quantity":1}`, "tenant", "acme")
+	untenanted := redis.add("traced", "payload", `{"orderId":"o3","quantity":1}`)
+	program := map[string]string{}
+	for name, src := range streamProgram {
+		program[name] = src
+	}
+	program["record_as.fiig"] = `activity recordAs(name: string) -> Result<None, OrderError> {
+    return markProcessed(name);
+}`
+	program["place_traced.fiig"] = `workflow placeTraced(order: OrderPlaced, traceId: string | None, tenant: string, orderKey: bytes | None) -> Result<None, OrderError> {
+    trace = traceId ?? "none";
+    keyed = match (orderKey) {
+        None -> "keyless",
+        _ -> "keyed"
+    };
+    return recordAs("${order.orderId}:${trace}:${tenant}:${keyed}");
+}`
+	program["traced_intake.fiig"] = `adapter stream TracedIntake {
+    source "traced" group "traced" from earliest key orderId -> placeTraced(
+        order: OrderPlaced,
+        traceId: string | None from header "trace-id",
+        tenant: string from header "tenant",
+        orderKey: bytes | None from key
+    ) {
+        Ok(_) -> ack,
+        Err(_) -> deadLetter "traced.failed"
+    }
+}`
+	runner := streamRunnerWith(t, redis, program, testRetryAfter, "TracedIntake")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var halt *adapter.Halt
+	if err := runner.Run(ctx); !errors.As(err, &halt) || !strings.Contains(halt.Reason, `no header "tenant", and tenant is string`) || !strings.Contains(halt.Element, untenanted) {
+		t.Fatalf("first run: %v", err)
+	}
+	for _, name := range []string{"processed:o1:t2:acme:keyless", "processed:o2:none:acme:keyless"} {
+		if n := redis.counter(name); n != 1 {
+			t.Errorf("%s = %d, want 1", name, n)
+		}
+	}
+
+	// A tenant that isn't UTF-8 halts too, named.
+	redis.ack("traced", "traced", untenanted)
+	garbled := redis.add("traced", "payload", `{"orderId":"o4","quantity":1}`, "tenant", string([]byte{0xff, 'x'}))
+	if err := runner.Run(ctx); !errors.As(err, &halt) || !strings.Contains(halt.Reason, `header "tenant" isn't UTF-8`) || !strings.Contains(halt.Element, garbled) {
+		t.Fatalf("second run: %v", err)
+	}
+}

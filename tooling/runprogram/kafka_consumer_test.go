@@ -56,10 +56,30 @@ gateway markHandled(orderId: string) -> Result<None, OrderError>
         }
     }
 }`,
+		"mark_traced.fiig": `use com.degeneratedevelopment.redis.Redis;
+
+gateway markTraced(line: string) -> Result<None, OrderError>
+    requires Redis
+{
+    return match (Redis.send(["XADD", "traced", "*", "payload", line])) {
+        Ok(_) -> {
+            return Ok(None);
+        },
+        Err(_) -> {
+            return Err(OrderError.Unrecorded(reason: "Redis refused"));
+        }
+    }
+}`,
 		"record.fiig": `activity record(order: OrderPlaced) -> Result<None, OrderError> {
     return markHandled(order.orderId);
 }`,
-		"place_order.fiig": `workflow placeOrder(order: OrderPlaced) -> Result<None, OrderError> {
+		"note_trace.fiig": `activity noteTrace(line: string) -> Result<None, OrderError> {
+    return markTraced(line);
+}`,
+		// ADR 0118: the record's trace-id header and its key, bound at the
+		// route; the workflow notes them on every attempt.
+		"place_order.fiig": `workflow placeOrder(order: OrderPlaced, traceId: string | None, orderKey: string) -> Result<None, OrderError> {
+    noteTrace("${order.orderId} ${traceId ?? "none"} ${orderKey}")?;
     record(order)?;
     if (order.quantity <= 0) {
         return Err(OrderError.Invalid(reason: "quantity ${order.quantity}"));
@@ -74,16 +94,25 @@ use com.degeneratedevelopment.kafka.Kafka;
 
 activity publish(topic: string, values: List<string>) -> Result<List<kafka.Sent>, kafka.KafkaError> {
     records: List<kafka.KafkaRecord> = [];
+    i: int = 1;
     for (v in values) {
-        records = append(records, kafka.KafkaRecord(key: None, value: v.utf8(), headers: None));
+        records = append(
+            records,
+            kafka.KafkaRecord(key: "k${i}".utf8(), value: v.utf8(), headers: [kafka.KafkaHeader(name: "trace-id", value: "t${i}".utf8())])
+        );
+        i = i + 1;
     }
     return Kafka.send(topic, records);
 }`,
 		"order_intake.fiig": `adapter stream OrderIntake {
-    source "` + topic + `" group "` + topic + `-intake" from earliest key orderId -> placeOrder(order: OrderPlaced) {
-        Ok(_) -> ack
-        Err(OrderError.OutOfStock(_)) -> retry(attempts: 3) else deadLetter "` + topic + `.failed"
-        Err(OrderError.Invalid(_)) -> deadLetter "` + topic + `.invalid"
+    source "` + topic + `" group "` + topic + `-intake" from earliest key orderId -> placeOrder(
+        order: OrderPlaced,
+        traceId: string | None from header "trace-id",
+        orderKey: string from key
+    ) {
+        Ok(_) -> ack,
+        Err(OrderError.OutOfStock(_)) -> retry(attempts: 3) else deadLetter "` + topic + `.failed",
+        Err(OrderError.Invalid(_)) -> deadLetter "` + topic + `.invalid",
         Err(OrderError.Unrecorded(_)) -> retry(attempts: 5)
     }
 }`,
@@ -227,6 +256,11 @@ func TestStreamAdapterOverAKafkaConsumerGroup(t *testing.T) {
 	if got := redis.payloads("handled"); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("handled %q, want %q", got, want)
 	}
+	// ADR 0118: each attempt saw its record's trace-id header and key.
+	traced := []string{"o1 t1 k1", "o2 t2 k2", "o2 t2 k2", "o2 t2 k2", "o3 t3 k3", "o4 t4 k4"}
+	if got := redis.payloads("traced"); strings.Join(got, ",") != strings.Join(traced, ",") {
+		t.Fatalf("traced %q, want %q", got, traced)
+	}
 	// Closing commits and leaves the group.
 	first.caps.Close()
 
@@ -248,6 +282,9 @@ func TestStreamAdapterOverAKafkaConsumerGroup(t *testing.T) {
 	second.run(t, redis, 7)
 	if got := redis.payloads("handled"); got[6] != "o5" {
 		t.Fatalf("the second process handled %q", got[6:])
+	}
+	if got := redis.payloads("traced"); got[len(got)-1] != "o5 t1 k1" {
+		t.Fatalf("the second process traced %q", got[len(got)-1])
 	}
 	t.Logf("the second process handled o5 %s after it started", time.Since(start))
 	if took := time.Since(start); took > 20*time.Second {

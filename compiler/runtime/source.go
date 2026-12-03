@@ -120,13 +120,34 @@ type Subscription struct {
 
 // Delivery is one element a receive returned (§1). value is the record as
 // the source built it, handed back to settle unchanged. Order is the
-// sequence it belongs to, or "" (ADR 0117 §6).
+// sequence it belongs to, or "" (ADR 0117 §6). Key is its key when HasKey,
+// and Headers its headers in the order they came (ADR 0118 §5).
 type Delivery struct {
 	ID      string
 	Payload []byte
 	Attempt int
 	Order   string
+	Key     []byte
+	HasKey  bool
+	Headers []StreamHeader
 	value   Value
+}
+
+// StreamHeader is fiig.stream.StreamHeader: one header of an element.
+type StreamHeader struct {
+	Name  string
+	Value []byte
+}
+
+// Header is the last header named name, as a route's `from header` reads
+// it (ADR 0118 §3); ok is false when there is none. Names match exactly.
+func (d Delivery) Header(name string) (value []byte, ok bool) {
+	for _, h := range d.Headers {
+		if h.Name == name {
+			value, ok = h.Value, true
+		}
+	}
+	return value, ok
 }
 
 // SourceFailure is an Err(SourceError...) from receive or settle: a value
@@ -224,10 +245,28 @@ func (p *SourceProvider) readDelivery(op string, e Value) (Delivery, *Fault) {
 	payload, okPayload := rec.Fields["payload"].(Bytes)
 	attempt, okAttempt := rec.Fields["attempt"].(Int)
 	order, okOrder := rec.Fields["order"].(Str)
-	if !ok || !okID || !okPayload || !okAttempt || !okOrder {
+	headers, okHeaders := rec.Fields["headers"].(List)
+	if !ok || !okID || !okPayload || !okAttempt || !okOrder || !okHeaders {
 		return Delivery{}, Faultf("StreamSource: %s's %s returned %s, not a Delivery", p.path, op, e)
 	}
-	return Delivery{ID: string(id), Payload: payload.B, Attempt: int(attempt), Order: string(order), value: rec}, nil
+	d := Delivery{ID: string(id), Payload: payload.B, Attempt: int(attempt), Order: string(order), value: rec}
+	switch key := rec.Fields["key"].(type) {
+	case Bytes:
+		d.Key, d.HasKey = key.B, true
+	case None:
+	default:
+		return Delivery{}, Faultf("StreamSource: %s's %s returned a Delivery whose key is %s, not bytes or None", p.path, op, key)
+	}
+	for _, h := range headers.Elems {
+		hr, ok := h.(Record)
+		name, okName := hr.Fields["name"].(Str)
+		value, okValue := hr.Fields["value"].(Bytes)
+		if !ok || !okName || !okValue {
+			return Delivery{}, Faultf("StreamSource: %s's %s returned a header %s, not a StreamHeader", p.path, op, h)
+		}
+		d.Headers = append(d.Headers, StreamHeader{Name: string(name), Value: value.B})
+	}
+	return d, nil
 }
 
 // Settle reports one element's outcome (§1): "Ack", "Retry", or

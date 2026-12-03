@@ -3,10 +3,14 @@
 // names the sequence it belongs to, such as a Kafka partition, or is "":
 // after one element of a sequence is retried, the rest of that sequence in
 // the same batch stay unsettled, since they come again after it (ADR 0117
-// §6).
+// §6). key is the element's key, None when it has none, and headers are
+// its headers in the order they came, which a route binds by name (ADR
+// 0118 §5).
 model Delivery {
     id: string;
     payload: bytes;
     attempt: int;
     order: string;
+    key: bytes | None;
+    headers: List<StreamHeader>;
 }

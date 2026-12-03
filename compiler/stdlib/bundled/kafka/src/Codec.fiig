@@ -411,7 +411,9 @@ formulas codec {
                                 id: "${at.partition}/${at.offset}",
                                 payload: record.value,
                                 attempt: 1,
-                                order: "${at.partition}"
+                                order: "${at.partition}",
+                                key: record.key,
+                                headers: record.headers
                             )
                         );
                     }

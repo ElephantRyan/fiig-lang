@@ -161,14 +161,36 @@ test fetchedBatchesReadBack {
             key: None,
             value: "two".utf8(),
             headers: [KafkaHeader(name: "h", value: "v".utf8())]
+        ),
+        KafkaRecord(
+            key: <<>>,
+            value: "three".utf8(),
+            headers: [
+                KafkaHeader(name: "h", value: "1".utf8()),
+                KafkaHeader(name: "empty", value: <<>>),
+                KafkaHeader(name: "h", value: "2".utf8())
+            ]
         )
+    ];
+    // ADR 0118 §2, §6: a null key is None and an empty one empty bytes;
+    // headers come in order, repeats kept.
+    h = stream.StreamHeader(name: "h", value: "v".utf8());
+    three = [
+        stream.StreamHeader(name: "h", value: "1".utf8()),
+        stream.StreamHeader(name: "empty", value: <<>>),
+        stream.StreamHeader(name: "h", value: "2".utf8())
+    ];
+    want = [
+        FetchedRecord(offset: 100, key: "k".utf8(), value: "one".utf8(), headers: []),
+        FetchedRecord(offset: 101, key: None, value: "two".utf8(), headers: [h]),
+        FetchedRecord(offset: 102, key: <<>>, value: "three".utf8(), headers: three)
     ];
     for (compression in [Compression.None, Compression.Gzip, Compression.Snappy, Compression.Lz4, Compression.Zstd]) {
         expect codec.recordBatch(records, 1000, compression) is Ok(batch);
         // recordBatch writes base offset 0; a broker writes the log's.
         placed = <<100: i64be, batch.slice(8, batch.length()): bytes>>;
         expect fetch.readFetch(fetchResponseOf(placed), 10000) is Ok(parts);
-        expect parts == [FetchedPartition(partition: 3, code: 0, records: [FetchedRecord(offset: 100, value: "one".utf8()), FetchedRecord(offset: 101, value: "two".utf8())])];
+        expect parts == [FetchedPartition(partition: 3, code: 0, records: want)];
     }
 
     // A batch cut short at the end is left for the next fetch.
@@ -182,15 +204,31 @@ test deliveriesStartAtThePosition {
         partition: 2,
         code: 0,
         records: [
-            FetchedRecord(offset: 8, value: "a".utf8()),
-            FetchedRecord(offset: 9, value: "b".utf8()),
-            FetchedRecord(offset: 10, value: "c".utf8())
+            FetchedRecord(offset: 8, key: None, value: "a".utf8(), headers: []),
+            FetchedRecord(offset: 9, key: None, value: "b".utf8(), headers: []),
+            FetchedRecord(offset: 10, key: None, value: "c".utf8(), headers: [])
         ]
     );
     assigned = AssignedPartition(partition: 2, position: 9, retryOffset: 9, attempt: 3);
     taken = fetch.takenFrom(part, 9, assigned, 5);
     expect taken.next == 11;
-    expect taken.deliveries == [stream.Delivery(id: "2/9", payload: "b".utf8(), attempt: 3, order: "2"), stream.Delivery(id: "2/10", payload: "c".utf8(), attempt: 1, order: "2")];
+    expect taken.deliveries == [stream.Delivery(id: "2/9", payload: "b".utf8(), attempt: 3, order: "2", key: None, headers: []), stream.Delivery(id: "2/10", payload: "c".utf8(), attempt: 1, order: "2", key: None, headers: [])];
+    // A record's key and headers reach its delivery.
+    keyed = FetchedPartition(
+        partition: 0,
+        code: 0,
+        records: [
+            FetchedRecord(
+                offset: 4,
+                key: "k".utf8(),
+                value: "a".utf8(),
+                headers: [stream.StreamHeader(name: "h", value: "v".utf8())]
+            )
+        ]
+    );
+    first = fetch.takenFrom(keyed, 4, AssignedPartition(partition: 0, position: 4, retryOffset: 0 - 1, attempt: 1), 5).deliveries.first();
+    expect first.key == "k".utf8();
+    expect first.headers == [stream.StreamHeader(name: "h", value: "v".utf8())];
     expect fetch.takenFrom(part, 9, assigned, 1).next == 10;
     expect fetch.deliveryAt("2/10") is Ok(at);
     expect at == PartitionOffset(partition: 2, offset: 10);

@@ -644,8 +644,8 @@ type RouteArg struct {
 	Name       string
 	Type       Type
 	Principal  bool
-	Source     string // "", "header", or "cookie"
-	SourceName string // the header or cookie name as it appears on the wire
+	Source     string // "", "header", "cookie", or "key" (ADR 0118 §1)
+	SourceName string // the header or cookie name as it appears on the wire; "" for "key"
 }
 
 // MediaType is a route's `consumes` or `produces` type, such as

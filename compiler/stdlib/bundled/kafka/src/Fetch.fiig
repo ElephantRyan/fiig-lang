@@ -248,7 +248,9 @@ formulas fetch {
                         id: "${part.partition}/${record.offset}",
                         payload: record.value,
                         attempt: attempt,
-                        order: "${part.partition}"
+                        order: "${part.partition}",
+                        key: record.key,
+                        headers: record.headers
                     )
                 );
                 next = record.offset + 1;
@@ -377,7 +379,8 @@ private {
     }
 
     // count records: each its length, attributes, timestamp delta, offset
-    // delta, key, value, and headers, all but the attributes varints.
+    // delta, key, value, and headers, all but the attributes varints. A
+    // null key is None, kept apart from an empty one (ADR 0118 §2).
     recordsOf(base: int, body: bytes, count: int) -> Result<List<FetchedRecord>, KafkaError> {
         out: List<FetchedRecord> = [];
         pos: int = 0;
@@ -387,29 +390,79 @@ private {
             stamp = varOf(codec.varintAt(body, length.next + 1))?;
             delta = varOf(codec.varintAt(body, stamp.next))?;
             keyLength = varOf(codec.varintAt(body, delta.next))?;
+            key: bytes | None = None;
             valueAt: int = keyLength.next;
-            if (keyLength.value > 0) {
+            if (keyLength.value >= 0) {
+                key = sliceOf(body, keyLength.next, keyLength.value, "key")?;
                 valueAt = valueAt + keyLength.value;
             }
 
             valueLength = varOf(codec.varintAt(body, valueAt))?;
             value: bytes = <<>>;
+            headersAt: int = valueLength.next;
             if (valueLength.value > 0) {
-                if (valueLength.next + valueLength.value > body.length()) {
-                    return Err(
-                        KafkaError.MalformedReply(reason: "a fetched record's value ends early")
-                    );
-                }
-
-                value = body.slice(valueLength.next, valueLength.next + valueLength.value);
+                value = sliceOf(body, valueLength.next, valueLength.value, "value")?;
+                headersAt = headersAt + valueLength.value;
             }
 
-            out = append(out, FetchedRecord(offset: base + delta.value, value: value));
+            headers = headersOf(body, headersAt)?;
+            out = append(
+                out,
+                FetchedRecord(offset: base + delta.value, key: key, value: value, headers: headers)
+            );
             pos = length.next + length.value;
             i = i + 1;
         }
 
         return Ok(out);
+    }
+
+    // A record's headers at at: their count, then each one's name and
+    // value, lengths as varints. A null value reads as empty bytes, and a
+    // header whose name isn't UTF-8 is left out, since no route can name
+    // it (ADR 0118 §6).
+    headersOf(body: bytes, at: int) -> Result<List<stream.StreamHeader>, KafkaError> {
+        out: List<stream.StreamHeader> = [];
+        count = varOf(codec.varintAt(body, at))?;
+        pos: int = count.next;
+        i: int = 0;
+        while (i < count.value) {
+            nameLength = varOf(codec.varintAt(body, pos))?;
+            name: bytes = <<>>;
+            valueAt: int = nameLength.next;
+            if (nameLength.value > 0) {
+                name = sliceOf(body, nameLength.next, nameLength.value, "header name")?;
+                valueAt = valueAt + nameLength.value;
+            }
+
+            valueLength = varOf(codec.varintAt(body, valueAt))?;
+            value: bytes = <<>>;
+            pos = valueLength.next;
+            if (valueLength.value > 0) {
+                value = sliceOf(body, valueLength.next, valueLength.value, "header value")?;
+                pos = pos + valueLength.value;
+            }
+
+            match (name.utf8()) {
+                None -> None,
+                text -> {
+                    out = append(out, stream.StreamHeader(name: text, value: value));
+                }
+            }
+
+            i = i + 1;
+        }
+
+        return Ok(out);
+    }
+
+    // length bytes of body from at, or an error naming what ends early.
+    sliceOf(body: bytes, at: int, length: int, what: string) -> Result<bytes, KafkaError> {
+        if (at + length > body.length()) {
+            return Err(KafkaError.MalformedReply(reason: "a fetched record's ${what} ends early"));
+        }
+
+        return Ok(body.slice(at, at + length));
     }
 
     listOffsetsEndsEarly() -> KafkaError {

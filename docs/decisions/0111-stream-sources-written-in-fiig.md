@@ -57,7 +57,7 @@ first.
 *(Amended 2026-11-21 by ADR 0117 §6: `Delivery` also carries
 `order: string`, so a retried delivery skips the rest of its sequence.)*
 
-*(Amended 2026-11-21 by ADR 0118 §5, not built yet: `Delivery` also
+*(Amended 2026-11-21 by ADR 0118 §5, built 2026-12-02: `Delivery` also
 carries the element's `key: bytes | None` and
 `headers: List<StreamHeader>`.)*
 
@@ -123,7 +123,7 @@ its client. `fiig serve` refuses to start a stream adapter with no
 
 ### 3. The route (amends ADR 0047 §4 and §5)
 
-*(Amended 2026-11-21 by ADR 0118, not built yet: an argument may also
+*(Amended 2026-11-21 by ADR 0118, built 2026-12-02: an argument may also
 come `from header "name"` or `from key`; the element is the one argument
 without `from`.)*
 

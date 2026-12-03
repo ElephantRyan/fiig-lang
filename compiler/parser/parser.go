@@ -1609,8 +1609,10 @@ func (p *Parser) parseDisposition(retry bool) *syntax.DispositionResponse {
 }
 
 // parseRouteArgs parses a route's argument list: `name: Type`, optionally
-// followed by `from header "Name"` or `from cookie "name"` (ADR 0069 §1).
-// `from`, `header`, and `cookie` are contextual here only.
+// followed by `from header "Name"` or `from cookie "name"` (ADR 0069 §1),
+// or a stream route's `from key` (ADR 0118 §1); the checker refuses a
+// source the route's kind doesn't have. `from`, `header`, `cookie`, and
+// `key` are contextual here only.
 func (p *Parser) parseRouteArgs() []syntax.RouteArg {
 	p.expect(lexer.LParen)
 	var args []syntax.RouteArg
@@ -1631,15 +1633,20 @@ func (p *Parser) parseRouteArgs() []syntax.RouteArg {
 		if p.atContextual("from") {
 			p.advance()
 			switch {
+			case p.atContextual("key"):
+				// The element's key has no name.
+				arg.Source = p.advance().Text
 			case p.atContextual("header"), p.atContextual("cookie"):
 				arg.Source = p.advance().Text
 			default:
-				p.errorf(p.cur().Start, "expected 'header' or 'cookie' after 'from', got %s", p.cur().Kind)
+				p.errorf(p.cur().Start, "expected 'header', 'cookie', or 'key' after 'from', got %s", p.cur().Kind)
 			}
-			lit := p.parseStringLit()
-			arg.SourceName = plainText(lit)
-			if hasInterp(lit) {
-				p.errorf(lit.Start, "interpolation is not allowed in a %s name", arg.Source)
+			if arg.Source != "key" {
+				lit := p.parseStringLit()
+				arg.SourceName = plainText(lit)
+				if hasInterp(lit) {
+					p.errorf(lit.Start, "interpolation is not allowed in a %s name", arg.Source)
+				}
 			}
 		}
 		arg.Span = syntax.Span{Start: start, End: p.cur().Start}

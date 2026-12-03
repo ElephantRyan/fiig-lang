@@ -1,5 +1,10 @@
-// One record a fetch returned: its offset, and its value, empty for null.
+use fiig.stream;
+
+// One record a fetch returned: its offset, its key (None for null), its
+// value (empty for null), and its headers in order (ADR 0118 §6).
 model FetchedRecord {
     offset: int;
+    key: bytes | None;
     value: bytes;
+    headers: List<stream.StreamHeader>;
 }

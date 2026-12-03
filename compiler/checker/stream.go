@@ -21,22 +21,79 @@ func (c *checker) checkStreamRoute(route *syntax.Route, wd *syntax.WorkflowDecl)
 	if route.From == "" {
 		c.report(route.Start, "I8", "stream route %q doesn't say where a new group starts; write `from earliest` to process what is already in the stream, or `from latest` for only what arrives after (ADR 0111 §3a)", route.Path)
 	}
-	if len(route.Args) != 1 || len(wd.Params) != 1 {
-		c.report(route.Start, "I3", "a stream route's call binds exactly one argument, the element, and %s takes %d parameter(s); the route gives %d", wd.Name, len(wd.Params), len(route.Args))
+	// I3, as ADR 0118 §4 reads it: the element is the one argument
+	// without `from` (ADR 0021's elimination rule); every other comes from
+	// a header or the key, and the route binds every parameter.
+	var elements []syntax.RouteArg
+	given := map[string]bool{}
+	for _, arg := range route.Args {
+		if given[arg.Name] {
+			c.report(arg.Start, "", "route argument %q is given twice", arg.Name)
+			continue
+		}
+		given[arg.Name] = true
+		if arg.Principal {
+			c.report(arg.Start, "", "a stream route has no principal; %q needs a type, and `from header \"name\"` or `from key` (ADR 0118 §1)", arg.Name)
+			continue
+		}
+		if arg.Source == "" {
+			elements = append(elements, arg)
+			continue
+		}
+		c.checkStreamSourcedArg(wd, arg)
 	}
-	if len(route.Args) == 1 {
-		c.checkStreamElement(route, wd, route.Args[0])
+	switch {
+	case len(elements) != 1:
+		c.report(route.Start, "I3", "a stream route's call binds exactly one element, the argument without `from`, and this one binds %d; bind the others `from header \"name\"` or `from key` (ADR 0118 §4)", len(elements))
+	case len(route.Args) != len(wd.Params):
+		c.report(route.Start, "I3", "workflow %s takes %d parameter(s), and the route binds %d; a stream route binds every one: the element, and the rest `from header \"name\"` or `from key` (ADR 0118 §4)", wd.Name, len(wd.Params), len(route.Args))
+	}
+	if len(elements) == 1 {
+		c.checkStreamElement(route, wd, elements[0])
 	}
 	c.checkStreamMapping(route, wd)
 }
 
-// checkStreamElement is I4 (the element is a model or bytes) and I1 (a
-// model's route names a key field text can carry; bytes has no key).
-func (c *checker) checkStreamElement(route *syntax.Route, wd *syntax.WorkflowDecl, arg syntax.RouteArg) {
-	if arg.Source != "" {
-		c.report(arg.Start, "", "a stream route's argument is the element; `from %s` is for http routes", arg.Source)
+// checkStreamSourcedArg is I11 (ADR 0118 §2-§3): an argument bound from
+// a header or the element's key is string or bytes, either optionally
+// `| None`, and a header is named. A stream has no cookies.
+func (c *checker) checkStreamSourcedArg(wd *syntax.WorkflowDecl, arg syntax.RouteArg) {
+	if arg.Source == "cookie" {
+		c.report(arg.Start, "", "a stream has no cookies; a stream route's argument comes `from header \"name\"` or `from key` (ADR 0118 §1)")
 		return
 	}
+	written, ok := c.streamArgType(wd, arg)
+	if !ok {
+		return
+	}
+	if p, isPrim := withoutNone(written).(types.Primitive); !isPrim || (p.Name != "string" && p.Name != "bytes") {
+		c.report(arg.Start, "I11", "%q comes from %s, which is bytes as the source carried it, so it is string (read as UTF-8) or bytes, either optionally | None; it is %s (ADR 0118 §2)", arg.Name, sourceText(arg), written)
+	}
+	if arg.Source == "header" && arg.SourceName == "" {
+		c.report(arg.Start, "I11", "%q comes from a header with no name; write the name it has on the wire, as in `from header \"trace-id\"` (ADR 0118 §3)", arg.Name)
+	}
+}
+
+// sourceText is where a sourced argument comes from, as a message says it.
+func sourceText(arg syntax.RouteArg) string {
+	if arg.Source == "key" {
+		return "the element's key"
+	}
+	return fmt.Sprintf("header %q", arg.SourceName)
+}
+
+// sourceRoutes is the kind of route a `from` source belongs to.
+func sourceRoutes(source string) string {
+	if source == "key" {
+		return "stream routes"
+	}
+	return "http routes"
+}
+
+// streamArgType is a stream route argument's written type, after checking
+// that its workflow has the parameter and the types agree (A1); ok is false
+// when either fails or the type is unknown.
+func (c *checker) streamArgType(wd *syntax.WorkflowDecl, arg syntax.RouteArg) (types.Type, bool) {
 	written := c.resolve(arg.Type)
 	var param *syntax.Param
 	for i := range wd.Params {
@@ -46,13 +103,20 @@ func (c *checker) checkStreamElement(route *syntax.Route, wd *syntax.WorkflowDec
 	}
 	if param == nil {
 		c.report(arg.Start, "", "workflow %q has no parameter named %q", wd.Name, arg.Name)
-		return
+		return nil, false
 	}
 	if pt, ok := types.ResolveWithImports(param.Type, c.universe, universesOf(c.imports)); ok && !isUnknown(written) && !types.Equal(written, pt) {
 		c.report(arg.Start, "A1", "route argument %q is %s, but %s's parameter is %s", arg.Name, written, wd.Name, pt)
-		return
+		return nil, false
 	}
-	if isUnknown(written) {
+	return written, !isUnknown(written)
+}
+
+// checkStreamElement is I4 (the element is a model or bytes) and I1 (a
+// model's route names a key field text can carry; bytes has no key).
+func (c *checker) checkStreamElement(route *syntax.Route, wd *syntax.WorkflowDecl, arg syntax.RouteArg) {
+	written, ok := c.streamArgType(wd, arg)
+	if !ok {
 		return
 	}
 	if p, ok := written.(types.Primitive); ok && p.Name == "bytes" {

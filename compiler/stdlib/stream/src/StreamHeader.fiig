@@ -1,0 +1,7 @@
+// One header of an element, as the source delivered it (ADR 0118 §5): a
+// Kafka record header, or a Redis entry field other than payload. A name
+// may repeat; a route's `from header` reads the last (§3).
+model StreamHeader {
+    name: string;
+    value: bytes;
+}

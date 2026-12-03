@@ -1,7 +1,7 @@
 # Bug-class catalog
 
 Status: Milestone 0 complete (23/25 attested at close). As of 2026-12-02
-the catalog numbers 122 classes: 120 attested, A5 deferred, and K3 withdrawn
+the catalog numbers 123 classes: 121 attested, A5 deferred, and K3 withdrawn
 (ADR 0151). The catalog stays open as later milestones identify new bug
 classes.
 
@@ -281,7 +281,7 @@ fires a workflow at times its schedule names, with the same obligation.
 |---|---|---|
 | I1 | A stream route's key is missing for a model element, isn't a field of the model, is a `float` (ADR 0048 §2.6), or is a field text can't carry (W4's types); or a `bytes` element's route has a key (§3) | Attested — `compiler/checker`'s `TestStreamRouteBugClasses` |
 | I2 | A stream route has no mapping, or its mapping doesn't cover `Ok` and every variant of the workflow's `Err` enum; or a `retry(attempts: N)` with N below 1 (§3) | Attested — `TestStreamRouteBugClasses` |
-| I3 | A stream route's call, or its workflow, doesn't take exactly one argument: there is one element to bind it from (§6) | Attested — `TestStreamRouteBugClasses` |
+| I3 | A stream route's call doesn't bind exactly one element, the one argument without `from`, or doesn't bind every parameter of its workflow; the others come `from header` or `from key` (§6, as ADR 0118 §4 reads it) | Attested — `TestStreamRouteBugClasses`, `TestStreamRoutesBindHeadersAndTheKey` |
 | I4 | A stream element that is neither a model, decoded from the payload's JSON, nor `bytes`, the payload as it arrived (§3) | Attested — `TestStreamElementMustBeAModelOrBytes` |
 | I5 | A schedule route's `every` isn't a duration, is under 1 s, or doesn't divide a day; or its `cron` isn't five valid fields, or never fires (`0 0 31 2 *`) (§1) | Attested — `compiler/checker`'s `TestScheduleRouteBugClasses` |
 | I6 | A scheduled workflow takes anything but nothing or one `int`, the firing time, or the route's arguments don't match it (§1) | Attested — `TestScheduleRouteBugClasses` |
@@ -289,6 +289,7 @@ fires a workflow at times its schedule names, with the same obligation.
 | I8 | A stream route names no `group`, or doesn't say `from earliest` or `from latest` (ADR 0111 §3a): the group is state the broker holds, so it is written down rather than derived from where the adapter lives | Attested — `TestStreamRouteBugClasses` |
 | I9 | A startup route's workflow takes arguments, or the route gives any: a startup route has no caller to supply them (ADR 0124 §1) | Attested — `TestStartupRouteBugClasses` |
 | I10 | A startup route's `within` isn't a positive duration such as `"10s"` (ADR 0124 §6) | Attested — `TestStartupRouteBugClasses` |
+| I11 | A stream route's argument bound `from header` or `from key` has a type other than `string` or `bytes`, either optionally `\| None`; or its header has no name (ADR 0118 §2, §3): a key or header is bytes as the source carried it | Attested — `compiler/checker`'s `TestStreamRoutesBindHeadersAndTheKey` |
 
 ## Explicitly out of scope (not statically checkable, or not the checker's business)
 

@@ -16,13 +16,13 @@ test aPendingEntryIsOnTheAttemptItWasLastDeliveredOn {
         ]
     );
     expect consumerGroup.fetchedEntry("7-0", found, pending) is Ok(delivery);
-    expect delivery == stream.Delivery(id: "7-0", payload: "{}".utf8(), attempt: 3, order: "");
+    expect delivery == stream.Delivery(id: "7-0", payload: "{}".utf8(), attempt: 3, order: "", key: None, headers: []);
 }
 
 test anEntryNotPendingIsOnItsFirstAttempt {
     found = RespValue.Array(items: [entry("7-0", "{}")]);
     expect consumerGroup.fetchedEntry("7-0", found, RespValue.Array(items: [])) is Ok(delivery);
-    expect delivery == stream.Delivery(id: "7-0", payload: "{}".utf8(), attempt: 1, order: "");
+    expect delivery == stream.Delivery(id: "7-0", payload: "{}".utf8(), attempt: 1, order: "", key: None, headers: []);
     // Nor is anything pending in a group that doesn't exist yet.
     noGroup = RespValue.Error(text: "NOGROUP No such key 'orders' or consumer group 'intake'");
     expect consumerGroup.fetchedEntry("7-0", found, noGroup) is Ok(again);
@@ -34,6 +34,27 @@ test anEntryTheStreamNoLongerHoldsIsNone {
     // XRANGE 7 7 is every entry of millisecond 7; only the very id is it.
     found = RespValue.Array(items: [entry("7-1", "{}")]);
     expect consumerGroup.fetchedEntry("7", found, RespValue.Array(items: [])) is Ok(None);
+}
+
+test fieldsOtherThanThePayloadAreHeaders {
+    // ADR 0118 §6: in the entry's order, repeats kept; an entry has no key.
+    fields = RespValue.Array(
+        items: [
+            RespValue.Bulk(data: "trace-id".utf8()),
+            RespValue.Bulk(data: "t1".utf8()),
+            RespValue.Bulk(data: "payload".utf8()),
+            RespValue.Bulk(data: "{}".utf8()),
+            RespValue.Bulk(data: "trace-id".utf8()),
+            RespValue.Bulk(data: "t2".utf8())
+        ]
+    );
+    found = RespValue.Array(
+        items: [RespValue.Array(items: [RespValue.Bulk(data: "7-0".utf8()), fields])]
+    );
+    expect consumerGroup.fetchedEntry("7-0", found, RespValue.Array(items: [])) is Ok(delivery);
+    expect delivery.payload == "{}".utf8();
+    expect delivery.key == None;
+    expect delivery.headers == [stream.StreamHeader(name: "trace-id", value: "t1".utf8()), stream.StreamHeader(name: "trace-id", value: "t2".utf8())];
 }
 
 test aRefusalIsAProtocolError {

@@ -463,7 +463,7 @@ stream-route  ::= 'source' string-literal 'group' string-literal 'from' ( 'earli
 schedule-route ::= ( 'every' | 'cron' ) string-literal '->' route-call schedule-mapping       -- ADR 0112 §1; I5-I7
 startup-route ::= 'run' [ 'once' ] [ 'within' string-literal ] '->' route-call startup-mapping   -- ADR 0124 §1, §6; I7, I9, I10
 route-call    ::= identifier '(' [ route-arg { ',' route-arg } ] ')'
-route-arg     ::= identifier ':' type [ 'from' ( 'header' | 'cookie' ) string-literal ]   -- ADR 0069 §1; read from text, so string, int, float, decimal, bool, or a payload-free enum, optionally | None (W4, ADR 0080)
+route-arg     ::= identifier ':' type [ 'from' ( ( 'header' | 'cookie' ) string-literal | 'key' ) ]   -- ADR 0069 §1; read from text, so string, int, float, decimal, bool, or a payload-free enum, optionally | None (W4, ADR 0080); on a stream route, `from header` and `from key` only, string or bytes, optionally | None (ADR 0118; I3, I11)
                 | identifier                                                              -- the adapter's principal of that name (ADR 0137 §1, U4)
 media-clause  ::= ( 'consumes' | 'produces' ) string-literal                              -- ADR 0069 §5
 
@@ -487,6 +487,16 @@ startup-arm ::= pattern '->' ( 'proceed' | 'degrade' | 'halt' )
 `every`, `cron`, `done`, `startup`, `run`, `once`, `within`, `proceed`, and `degrade` are contextual words, keywords only in these
 positions (ADR 0018). An `every` string is a duration that divides a day;
 a `cron` string is five fields, in UTC (ADR 0112 §1).
+
+A stream route's argument may come from a header or the element's key
+(ADR 0118): `traceId: string | None from header "trace-id"`, `orderKey:
+string from key`. The one argument without `from` is the element (I3),
+and the route binds every workflow parameter. A header or key argument is
+`string` (read as UTF-8) or `bytes`, optionally `| None` (I11). One that is
+absent, when the argument isn't optional, or isn't UTF-8 for a `string`,
+halts the route, as a payload that doesn't decode does. A repeated header
+is read as its last value, and header names match exactly. `from key` is
+for stream routes only, and a stream has no cookies.
 
 Attested: `adapters/http_customer_api.fiig` (`GET "/customers/{id}" -> readCustomer(id: string)`),
 `adapters/cli_customer.fiig` (`command "customer get {id}" -> readCustomer(id: string)`),
