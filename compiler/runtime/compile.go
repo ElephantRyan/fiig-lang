@@ -434,7 +434,13 @@ func compileMatch(s *syntax.MatchStmt, producingHere bool, r *resolver) cstmt {
 		// One scope for the arms, emptied before each is tried (ADR 0115 §3).
 		for _, a := range arms {
 			armEnv := env.scratch(a.names)
-			if !MatchPattern(a.pattern, v, armEnv) {
+			matched := false
+			if a.bytes != nil {
+				matched = a.bytes.match(v, armEnv)
+			} else {
+				matched = MatchPattern(a.pattern, v, armEnv)
+			}
+			if !matched {
 				continue
 			}
 			if a.block != nil {
@@ -457,9 +463,11 @@ func compileMatch(s *syntax.MatchStmt, producingHere bool, r *resolver) cstmt {
 // its value or its block, which runs in the arm's scope.
 type carm struct {
 	pattern syntax.Pattern
-	names   *scopeNames
-	expr    cexpr
-	block   *cblock
+	// bytes is pattern compiled, when it is a binary pattern.
+	bytes *cpattern
+	names *scopeNames
+	expr  cexpr
+	block *cblock
 }
 
 // compileArms is s's arms, each in a scope of its own holding what its
@@ -470,6 +478,9 @@ func compileArms(s *syntax.MatchStmt, producing bool, r *resolver) ([]carm, bool
 		arms[i].pattern = a.Pattern
 		arms[i].names = r.open()
 		r.declarePattern(a.Pattern)
+		if bp, ok := a.Pattern.(*syntax.BytesPattern); ok {
+			arms[i].bytes = compileBytesPattern(bp, r)
+		}
 		switch body := a.Body.(type) {
 		case syntax.ExprBody:
 			arms[i].expr = compileExpr(body.Expr, r)
@@ -841,7 +852,13 @@ func compileMatchValue(s *syntax.MatchStmt, r *resolver) cexpr {
 		}
 		for _, a := range arms {
 			armEnv := env.scratch(a.names)
-			if !MatchPattern(a.pattern, v, armEnv) {
+			matched := false
+			if a.bytes != nil {
+				matched = a.bytes.match(v, armEnv)
+			} else {
+				matched = MatchPattern(a.pattern, v, armEnv)
+			}
+			if !matched {
 				continue
 			}
 			if a.expr != nil {

@@ -417,6 +417,31 @@ func TestCompiledBodiesMatchTheTreeWalk(t *testing.T) {
 		{"HttpResponse", []string{`rule f(n: int) -> List<HttpResponse<string>> {
     return [HttpResponse(status: 200 + n, body: "n ${n}"), HttpResponse(201)];
 }`}, "f", map[string]Value{"n": Int(4)}},
+		// ADR 0154 tier 3: binary patterns compiled.
+		{"binary patterns, compiled", []string{`rule f(inputs: List<bytes>) -> List<string> {
+    out: List<string> = [];
+    for (data in inputs) {
+        word = match (data) {
+            <<n: u8, body: bytes(n - 1), rest: bytes>> -> "sized ${n} ${body.length()} ${rest.length()}",
+            <<"GET ": utf8, len: u8, path: utf8(len)>> -> "get ${path}",
+            <<a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8, i: u8, j: u16be>> -> "ten ${a + j}",
+            <<big: i64be, half: bytes(big / 0)>> -> "never",
+            <<w: i32be, tail: bytes(0 - w)>> -> "negated ${w} ${tail.length()}",
+            _ -> "none"
+        };
+        out = append(out, word);
+    }
+    return out;
+}`}, "f", map[string]Value{"inputs": List{Elems: []Value{
+			Bytes{B: []byte{3, 'a', 'b', 'c', 'd'}},
+			Bytes{B: []byte{0, 'x'}},
+			Bytes{B: []byte("GET \x06/items")},
+			Bytes{B: []byte("PUT \x02/x")},
+			Bytes{B: []byte{'G', 'E', 'T', ' ', 1, 0xff}},
+			Bytes{B: []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 0xff, 0xff}},
+			Bytes{B: []byte{0xff, 0xff, 0xff, 0xfe, 'p', 'q'}},
+			Bytes{B: []byte{0, 0, 0, 0, 0, 0, 0, 9}},
+		}}}},
 		// ADR 0154 tier 2: floats in slots, unboxed.
 		{"floats unboxed", []string{`rule f(x: float, y: float, xs: List<float>) -> List<string> {
     sum: float = 0.0;

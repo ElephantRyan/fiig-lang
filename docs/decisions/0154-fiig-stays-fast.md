@@ -450,3 +450,26 @@ timing gate in §4 caught it before it landed.
 | the rest | | | no significant change |
 
 `floats` allocates 6 times a run, down from 1,999,004.
+
+### Tier 3, first part: binary patterns and built-in methods
+
+- **A binary pattern in a match arm is compiled** (`compile_bytes.go`):
+  each segment's encoding, literal and size are worked out once, a size
+  reads the segments before it by position rather than by name, an int
+  segment stays an int64, and a match writes each name's slot directly.
+  A size is a small tree a method walks, not closures: passing the
+  segments read so far to a closure moved them to the heap on every
+  match, which a first version did, and the allocation gate caught.
+- **A built-in method call resolves its method once per call site** and
+  for each kind of value it meets, rather than looking up its signature
+  and its Go body by name on every call. `MethodsOfKind("List")` builds a
+  new map each time it is asked, so a list method's call allocated a map
+  before this.
+
+`.github/perf-compare.sh` against 234cb73, sixteen interleaved runs:
+
+| Workload | Before | After | Change |
+|---|---|---|---|
+| parse | 12.2 ms (38 MB/s) | 7.12 ms (65 MB/s) | -41% |
+| murmur2 | 92.2 ms | 81.2 ms | -12% |
+| the rest | | | no significant change |

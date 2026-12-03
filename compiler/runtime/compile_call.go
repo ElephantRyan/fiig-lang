@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"sync/atomic"
 
 	"fiig-lang/compiler/syntax"
 	"fiig-lang/compiler/types"
@@ -192,7 +193,7 @@ func compileDeclCall(e *syntax.CallExpr, name string, args []cexpr, fallback cex
 // value. A target that isn't a local, or holds a capability group, goes to
 // evalCall, which reads a capability, a group, or a prelude group by name.
 func compileMethodCall(e *syntax.CallExpr, target, method string, args []cexpr, fallback cexpr, r *resolver) cexpr {
-	at, named := r.slotOf(target), hasNamedArg(e.Args)
+	at, named, site := r.slotOf(target), hasNamedArg(e.Args), new(atomic.Pointer[methodSite])
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 		b := env.local(at, target)
 		if b == nil {
@@ -202,14 +203,14 @@ func compileMethodCall(e *syntax.CallExpr, target, method string, args []cexpr, 
 		if _, isProvider := t.(Provider); isProvider {
 			return fallback(in, ctx, env)
 		}
-		return builtinCall(in, ctx, env, e, t, method, args, named)
+		return builtinCall(in, ctx, env, e, t, method, args, named, site)
 	}
 }
 
 // compileValueMethodCall is evalQualifiedCall's built-in method on a value
 // that isn't a name: `<<a: u32be>>.xor(m)`, `data.slice(0, 4).length()`.
 func compileValueMethodCall(e *syntax.CallExpr, target cexpr, method string, args []cexpr, r *resolver) cexpr {
-	named := hasNamedArg(e.Args)
+	named, site := hasNamedArg(e.Args), new(atomic.Pointer[methodSite])
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 		t, earlyReturn, fault := target(in, ctx, env)
 		if fault != nil || earlyReturn {
@@ -218,13 +219,43 @@ func compileValueMethodCall(e *syntax.CallExpr, target cexpr, method string, arg
 		if p, isProvider := t.(Provider); isProvider {
 			return in.callProvider(ctx, p, method, e.Args, env)
 		}
-		return builtinCall(in, ctx, env, e, t, method, args, named)
+		return builtinCall(in, ctx, env, e, t, method, args, named, site)
 	}
 }
 
+// A methodSite is what a built-in method call resolved to for a target of
+// one kind: the method's shape and its Go body, looked up by name once
+// rather than on every call (ADR 0154 tier 3).
+type methodSite struct {
+	kind     string
+	params   int
+	required int
+	names    []string
+	fn       builtinFunc
+}
+
+// resolveMethod is kind's method, or nil when there isn't one, which
+// evalBuiltinMethod then reports.
+func resolveMethod(kind, method string) *methodSite {
+	sigs, ok := types.MethodsOfKind(kind)
+	if !ok {
+		return nil
+	}
+	m, ok := sigs[method]
+	if !ok {
+		return nil
+	}
+	fn := builtinMethods[kind][method]
+	if fn == nil {
+		return nil
+	}
+	return &methodSite{kind: kind, params: len(m.Params), required: m.Required(), names: m.ParamNames(), fn: fn}
+}
+
 // builtinCall evaluates a built-in method's arguments, places them as
-// placeArgs does, and calls it on t.
-func builtinCall(in *Interp, ctx context.Context, env *Env, e *syntax.CallExpr, t Value, method string, args []cexpr, named bool) (Value, bool, *Fault) {
+// placeArgs does, and calls it on t, through what site last resolved for
+// t's kind.
+func builtinCall(in *Interp, ctx context.Context, env *Env, e *syntax.CallExpr, t Value, method string, args []cexpr, named bool, site *atomic.Pointer[methodSite]) (Value, bool, *Fault) {
 	argVals := make([]Value, len(args))
 	for i, a := range args {
 		v, earlyReturn, fault := a(in, ctx, env)
@@ -234,6 +265,32 @@ func builtinCall(in *Interp, ctx context.Context, env *Env, e *syntax.CallExpr, 
 		argVals[i] = v
 	}
 	kind := methodKind(t)
+	ms := site.Load()
+	if ms == nil || ms.kind != kind {
+		if ms = resolveMethod(kind, method); ms != nil {
+			site.Store(ms)
+		}
+	}
+	if ms != nil {
+		if named {
+			var fault *Fault
+			if argVals, fault = placeArgs(kind+"."+method, ms.names, ms.required, e.Args, argVals); fault != nil {
+				return nil, false, fault
+			}
+		} else {
+			for len(argVals) < ms.params && len(argVals) >= ms.required {
+				argVals = append(argVals, None{})
+			}
+		}
+		if len(argVals) != ms.params {
+			return nil, false, Faultf("%s.%s takes %d argument(s), got %d", kind, method, ms.params, len(argVals))
+		}
+		v, f := ms.fn(t, argVals)
+		if f != nil {
+			return nil, false, f
+		}
+		return v, false, nil
+	}
 	if sigs, ok := types.MethodsOfKind(kind); ok {
 		if m, found := sigs[method]; found {
 			if named {
