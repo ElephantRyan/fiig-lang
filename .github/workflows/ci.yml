@@ -1,6 +1,7 @@
 # Tests on every push to main or a release branch (alpha.4.2, the next
 # release's work) and every pull request: both Go modules, vet, and gofmt;
-# and the IntelliJ plugin (ADR 0090): its tests and the Plugin Verifier.
+# the interpreter's speed against the previous commit (ADR 0154 §4); and
+# the IntelliJ plugin (ADR 0090): its tests and the Plugin Verifier.
 name: ci
 
 on:
@@ -38,6 +39,24 @@ jobs:
       - run: go test -race ./...
       - run: go test -race ./...
         working-directory: libraries/sql
+
+  # ADR 0154 §4: the interpreter's workloads, timed against the commit
+  # this one is compared with (a pull request's base, or the branch's
+  # previous head), on the same runner.
+  perf:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' || github.event.before != '0000000000000000000000000000000000000000'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: "**/go.sum"
+      - run: bash .github/perf-compare.sh "$BASE"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
 
   intellij:
     runs-on: ubuntu-latest

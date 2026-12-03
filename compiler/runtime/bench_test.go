@@ -14,16 +14,74 @@ import (
 	"fiig-lang/compiler/types"
 )
 
-// ADR 0115 §2: the workloads the interpreter's speed is judged by. Run
-// with
+// ADR 0115 §2 and ADR 0154 §4: the workloads the interpreter's speed is
+// judged by. Run with
 //
 //	go test ./compiler/runtime -run '^$' -bench . -benchmem
 //
-// and compare against the numbers in ADR 0115's results section.
+// and compare against the numbers in ADR 0154's results section. Each
+// workload's allocations are also checked on every test run, against
+// testdata/bench.json (alloc_gate_test.go).
+
+// A workloadRun is a workload ready to call: entry with args, on in.
+// bytes is the input's size, for workloads measured in bytes a second.
+type workloadRun struct {
+	in    *Interp
+	entry string
+	args  map[string]Value
+	bytes int64
+}
+
+// workloads is every workload, by the name the benchmarks and
+// testdata/bench.json use.
+var workloads = []struct {
+	name  string
+	build func(testing.TB) workloadRun
+}{
+	{"bytes", workloadBytes},
+	{"build", workloadBuild},
+	{"records", workloadRecords},
+	{"murmur2", workloadMurmur2},
+	{"calls", workloadCalls},
+	{"parse", workloadParse},
+	{"while", workloadWhile},
+	{"json", workloadJson},
+	{"floats", workloadFloats},
+}
+
+func BenchmarkBytes(b *testing.B)   { benchWorkload(b, workloadBytes) }
+func BenchmarkBuild(b *testing.B)   { benchWorkload(b, workloadBuild) }
+func BenchmarkRecords(b *testing.B) { benchWorkload(b, workloadRecords) }
+func BenchmarkMurmur2(b *testing.B) { benchWorkload(b, workloadMurmur2) }
+func BenchmarkCalls(b *testing.B)   { benchWorkload(b, workloadCalls) }
+func BenchmarkParse(b *testing.B)   { benchWorkload(b, workloadParse) }
+func BenchmarkWhile(b *testing.B)   { benchWorkload(b, workloadWhile) }
+func BenchmarkJson(b *testing.B)    { benchWorkload(b, workloadJson) }
+func BenchmarkFloats(b *testing.B)  { benchWorkload(b, workloadFloats) }
+
+func benchWorkload(b *testing.B, build func(testing.TB) workloadRun) {
+	w := build(b)
+	if w.bytes > 0 {
+		b.SetBytes(w.bytes)
+	}
+	benchCall(b, w.in, w.entry, w.args)
+}
+
+// run calls the workload once, failing tb on a fault or an Err, so a
+// workload can't get cheaper by failing early.
+func (w workloadRun) run(tb testing.TB) {
+	v, f := w.in.Call(context.Background(), w.entry, w.args)
+	if f != nil {
+		tb.Fatalf("%s: %s", w.entry, f.Message)
+	}
+	if r, ok := v.(Result); ok && !r.Ok {
+		tb.Fatalf("%s: %s", w.entry, r)
+	}
+}
 
 // benchInterp parses and checks srcs as one package and returns an
 // interpreter for it.
-func benchInterp(b *testing.B, srcs ...string) *Interp {
+func benchInterp(b testing.TB, srcs ...string) *Interp {
 	b.Helper()
 	var files []*syntax.File
 	for _, s := range srcs {
@@ -46,14 +104,18 @@ func benchInterp(b *testing.B, srcs ...string) *Interp {
 func benchCall(b *testing.B, in *Interp, name string, args map[string]Value) {
 	b.Helper()
 	for b.Loop() {
-		if _, f := in.Call(context.Background(), name, args); f != nil {
+		v, f := in.Call(context.Background(), name, args)
+		if f != nil {
 			b.Fatalf("%s: %s", name, f.Message)
+		}
+		if r, ok := v.(Result); ok && !r.Ok {
+			b.Fatalf("%s: %s", name, r)
 		}
 	}
 }
 
 // bytes: one add and one modulo a byte, over 1 MiB.
-func BenchmarkBytes(b *testing.B) {
+func workloadBytes(b testing.TB) workloadRun {
 	data := make([]byte, 1<<20)
 	for i := range data {
 		data[i] = byte(i)
@@ -65,12 +127,12 @@ func BenchmarkBytes(b *testing.B) {
     }
     return sum;
 }`)
-	b.SetBytes(int64(len(data)))
-	benchCall(b, in, "walk", map[string]Value{"data": Bytes{B: data}})
+	size := int64(len(data))
+	return workloadRun{in: in, entry: "walk", args: map[string]Value{"data": Bytes{B: data}}, bytes: size}
 }
 
 // build: appending 10,000 elements to a list and 10,000 bytes to bytes.
-func BenchmarkBuild(b *testing.B) {
+func workloadBuild(b testing.TB) workloadRun {
 	in := benchInterp(b, `rule build(n: int) -> int {
     list: List<int> = [];
     data: bytes = <<>>;
@@ -82,11 +144,11 @@ func BenchmarkBuild(b *testing.B) {
     }
     return list.length() + data.length();
 }`)
-	benchCall(b, in, "build", map[string]Value{"n": Int(10_000)})
+	return workloadRun{in: in, entry: "build", args: map[string]Value{"n": Int(10_000)}}
 }
 
 // records: building 10,000 models and reading their fields.
-func BenchmarkRecords(b *testing.B) {
+func workloadRecords(b testing.TB) workloadRun {
 	in := benchInterp(b, `model Point {
     x: int;
     y: int;
@@ -100,11 +162,11 @@ func BenchmarkRecords(b *testing.B) {
     }
     return total;
 }`)
-	benchCall(b, in, "records", map[string]Value{"n": Int(10_000)})
+	return workloadRun{in: in, entry: "records", args: map[string]Value{"n": Int(10_000)}}
 }
 
 // murmur2: com.degeneratedevelopment.kafka's partitioner (ADR 0113 §3), over 10,000 keys.
-func BenchmarkMurmur2(b *testing.B) {
+func workloadMurmur2(b testing.TB) workloadRun {
 	data, err := os.ReadFile("../stdlib/bundled/kafka/src/Codec.fiig")
 	if err != nil {
 		b.Fatal(err)
@@ -134,12 +196,12 @@ func BenchmarkMurmur2(b *testing.B) {
 	for i := range keys {
 		keys[i] = Bytes{B: []byte(fmt.Sprintf("customer-%d", i))}
 	}
-	benchCall(b, in, "hashAll", map[string]Value{"keys": List{Elems: keys}})
+	return workloadRun{in: in, entry: "hashAll", args: map[string]Value{"keys": List{Elems: keys}}}
 }
 
 // calls: an activity calling a conversion calling a private helper,
 // 100,000 times.
-func BenchmarkCalls(b *testing.B) {
+func workloadCalls(b testing.TB) workloadRun {
 	in := benchInterp(b, `conversion step(n: int) -> int {
     return twice(n) + 1;
 }
@@ -157,12 +219,12 @@ private {
     }
     return total;
 }`)
-	benchCall(b, in, "calls", map[string]Value{"n": Int(100_000)})
+	return workloadRun{in: in, entry: "calls", args: map[string]Value{"n": Int(100_000)}}
 }
 
 // parse: decoding 10,000 Postgres DataRow messages of three columns with
 // binary patterns, the way com.degeneratedevelopment.postgres reads a result.
-func BenchmarkParse(b *testing.B) {
+func workloadParse(b testing.TB) workloadRun {
 	var stream []byte
 	for i := range 10_000 {
 		cols := [][]byte{[]byte(fmt.Sprint(i)), []byte("customer name"), []byte("2026-11-20")}
@@ -202,8 +264,66 @@ func BenchmarkParse(b *testing.B) {
     }
     return width;
 }`)
-	b.SetBytes(int64(len(stream)))
-	benchCall(b, in, "rows", map[string]Value{"stream": Bytes{B: stream}})
+	size := int64(len(stream))
+	return workloadRun{in: in, entry: "rows", args: map[string]Value{"stream": Bytes{B: stream}}, bytes: size}
+}
+
+// while: a counting loop over locals, 10 million times; the loop the
+// enterprise audit measured (ADR 0154).
+func workloadWhile(b testing.TB) workloadRun {
+	in := benchInterp(b, `rule count(n: int) -> int {
+    i: int = 0;
+    sum: int = 0;
+    while (i < n) {
+        sum = sum + i % 7;
+        i = i + 1;
+    }
+    return sum;
+}`)
+	return workloadRun{in: in, entry: "count", args: map[string]Value{"n": Int(10_000_000)}}
+}
+
+// json: decoding a 10 KB body into a model and encoding it again, as a
+// request handler does.
+func workloadJson(b testing.TB) workloadRun {
+	var body strings.Builder
+	body.WriteString(`{"id": "order-1", "items": [`)
+	for i := range 100 {
+		if i > 0 {
+			body.WriteString(", ")
+		}
+		fmt.Fprintf(&body, `{"sku": "SKU-%05d", "quantity": %d, "note": "gift wrap, leave at the door"}`, i, i%9+1)
+	}
+	body.WriteString("]}")
+	in := benchInterp(b, `model Item {
+    sku: string;
+    quantity: int;
+    note: string;
+}`, `model Order {
+    id: string;
+    items: List<Item>;
+}`, `rule roundTrip(body: bytes) -> Result<int, JsonError> {
+    order: Order = json.decode(body)?;
+    return Ok(json.encode(order).length());
+}`)
+	data := []byte(body.String())
+	return workloadRun{in: in, entry: "roundTrip", args: map[string]Value{"body": Bytes{B: data}}, bytes: int64(len(data))}
+}
+
+// floats: a sum of squares over a million floats.
+func workloadFloats(b testing.TB) workloadRun {
+	xs := make([]Value, 1_000_000)
+	for i := range xs {
+		xs[i] = Float(float64(i%1000) / 8)
+	}
+	in := benchInterp(b, `rule squares(xs: List<float>) -> float {
+    sum: float = 0.0;
+    for (x in xs) {
+        sum = sum + x * x;
+    }
+    return sum;
+}`)
+	return workloadRun{in: in, entry: "squares", args: map[string]Value{"xs": List{Elems: xs}}}
 }
 
 // BenchmarkCallsTraced is BenchmarkCalls with a tracer that wants only

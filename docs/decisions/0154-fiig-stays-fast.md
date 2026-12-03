@@ -1,0 +1,291 @@
+# ADR 0154: fiig Stays Fast
+
+Status: Accepted (2026-12-02, by the owner; open questions 1 to 3 still open)
+Date: 2026-12-02
+Amends: ADR 0115 (a faster interpreter): finishes its §3, and takes its
+"compiling fiig to Go" alternative out of reserve.
+Answers: enterprise audit §3.4 and EA-37 (CPU-bound performance);
+improvement idea E1 (`fiig build`).
+Related: ADR 0042 (drivers and protocols in fiig), ADR 0058 (bytes and
+binary patterns), ADR 0063 (overflow faults), ADR 0093 (list forms),
+ADR 0116 (compression in Go), ADR 0054 (depth limit), ADR 0059 (deadline
+stops).
+
+## Context
+
+The enterprise audit measured a 10-million-iteration `while` loop at about
+0.5 s. Rerun on `alpha.4.2` (AMD Ryzen 9 7950X):
+
+```fiig
+rule count(n: int) -> int {
+    i: int = 0;
+    sum: int = 0;
+    while (i < n) {
+        sum = sum + i % 7;
+        i = i + 1;
+    }
+    return sum;
+}
+```
+
+52 ns an iteration, nothing allocated inside the loop. That is Python's
+speed, and about 50x Go's. The CPU profile:
+
+| Cost | Share |
+|---|---|
+| Finding a local by name (`Env.lookup`: the cached position, parent hops, a string compare) | ~37% |
+| Writing a local back by name | ~16% |
+| Reading ints, boxing into `Value`, a Go call per node | ~40% |
+| The add, modulo and compare | ~4% |
+
+ADR 0115 got the interpreter from 222 ms to 26 ms on its bytes workload,
+but stopped before its §3: compiled code still uses the tree walk's
+name-keyed `Env`, because nodes that aren't compiled fall back to the tree
+walk and need names. Names are now the largest single cost.
+
+Speed matters more for fiig than for most interpreted languages. ADR 0042
+puts the Postgres, Redis and Kafka drivers in fiig, so a service that only
+waits on a database still parses every reply in the interpreter: the
+`parse` workload reads binary patterns at about 38 MB/s a core. "Fine for
+I/O-bound services" holds only while that number is high enough.
+
+This ADR decides two things: the order of work that makes fiig fast, and
+what keeps it fast once it is.
+
+## Decision
+
+### 1. Four tiers, built in order
+
+Each tier lands only if every benchmark workload (§4) is no slower, and
+its numbers go in this ADR's results section, as ADR 0115 did.
+
+**Tier 1: slots, and fewer fallbacks.**
+
+1. **Slots and frames** (ADR 0115 §3). Each place a body binds a name
+   (a binding, a `for` variable, a pattern's name) gets an index when the
+   declaration is compiled; a call allocates one frame sized for every
+   one of them; nested blocks reuse slots. A compiled read is `frame[i]`:
+   no name, no hops, no atomic cache.
+
+   A node compiled code still hands to the tree walk is given a scope
+   that reads the frame by name: one per block, made only when a
+   fallback first runs in it, and kept for the call. So slots don't wait
+   for every node to be compiled, and the tree walk and compiled code
+   still see one set of locals.
+
+   One slot per distinct name, as CPython does, isn't enough: the
+   checker refuses a binding that shadows a name, but a pattern or a
+   `for` variable may, so an arm's `x` and the body's `x` need two slots.
+2. **Compile what still falls back**, most used first. Counted over the
+   repository's fiig code on 2026-12-02, about one expression in ten
+   fell back. Leaving out tests' `expect`, the most common were enum and
+   config reads, capability and group calls, field chains (`a.b.c`),
+   model construction, `match` as a value, `copy` and `append`, and
+   unary minus.
+3. **The tree walk retires from running code** once nothing falls back.
+   It stays only as long as §3's differential tests need a second engine
+   to compare against, and is deleted when the native tier (tier 4) takes
+   that role. `Env` stays for adapters' response mappings, built from a
+   frame when asked for.
+
+Step 2 started before step 1 because it is small and helps either way:
+a node that no longer falls back needs no scope made for it.
+
+Target: `while` at 25 ns an iteration or less; `calls` at 200 ns a call
+or less (408 ns today).
+
+**Tier 2: typed slots.** fiig is statically typed, so the compiler can
+know each local's type before the program runs, which is something
+Python's interpreter can't do without a JIT. A frame gets a second array,
+`[]int64`, for `int`, `bool` and `float` locals (a float stored by its
+bits). Arithmetic and comparisons on them read and write raw numbers and
+never box. A value boxes only when it leaves for something that takes a
+`Value`: a call to a declaration not yet typed, a list, a record field.
+
+This needs the checker to record a type for each local binding and each
+arithmetic expression, which ADR 0115 put off ("Typed closures from the
+checker's types"). Recording it is this tier's first step. Overflow
+faults (ADR 0063) and float faults (ADR 0048) keep their messages.
+
+Target: `while` at 10 ns an iteration or less; `bytes` at 8 ns a byte or
+less; `parse` at 100 MB/s or more.
+
+**Tier 3: more work per step.** An interpreter's cost is per step, so an
+operation that does a lot of work in one step pays it once. NumPy is fast
+from Python for this reason. Three places are worth it now:
+
+- **Binary patterns** (ADR 0058). `<<len: i32be, body: bytes(len), ...>>`
+  compiles to one Go matcher per pattern, reading every segment in one
+  step. This is what drivers spend their time in.
+- **List forms** (ADR 0093). `filter`, `map`, `sum` and `groupBy` over a
+  body that is a field read or a comparison run as one Go loop, with no
+  per-element call into the body.
+- **Prelude kernels**, as `compress` (ADR 0116) and `crypto` already are:
+  a named operation with a Go body, added by fiig itself, never by a user
+  (ADR 0042: no FFI). Vector arithmetic over `List<float>` is the obvious
+  next one, decided when the numerics work starts.
+
+**Tier 4: `fiig build --native`.** ADR 0115 kept compiling fiig to Go in
+reserve; this ADR takes it out. Its shape, with details for its own ADR:
+
+- **Release mode only.** `fiig run`, `fiig test`, `fiig serve` and the
+  editor never wait for a Go build. Dart works this way: a JIT while
+  developing, ahead-of-time compiled code for release, from one front end.
+- **Same front end, same runtime.** The parser, checker and tier-2 types
+  are shared; the generated Go calls `compiler/runtime` for values,
+  faults, capabilities, adapters and `serve`. Only the bodies are new.
+- **Per declaration, with the interpreter inside.** A declaration every
+  node of which the native compiler handles is compiled; the rest run in
+  the interpreter, linked into the same binary. That lets tier 4 grow one
+  node kind at a time, as mypyc does for Python, and lets the artifact E1
+  asked for (one file holding the program and its runtime) exist before
+  everything compiles.
+- **A builder image.** The Go toolchain is in a `fiig-builder` image used
+  by CI; the image a service runs in stays toolchain-free.
+
+Target: within 3x of hand-written Go on every workload.
+
+Tiers 1 to 3 change nothing a program can observe, so each can land in
+any release. Tier 4 adds a command.
+
+### 2. No construct may need a local's name at run time
+
+The rule that keeps slots and native code possible: the meaning of every
+construct is fixed when the program loads. So fiig doesn't add `eval`,
+reflection over locals, lookup of a local by a computed name, or anything
+whose type is decided by what arrives at run time. fiig has none of
+these today; the rule records why it shouldn't gain them.
+
+### 3. One meaning, checked across engines
+
+Erlang's native compiler, HiPE, was removed in OTP 24: it was a second
+implementation that drifted from the interpreter and that few people could
+maintain. Its replacement, BeamAsm, shares the loader and is tested on
+the same suite. fiig follows the second shape:
+
+- **A differential test.** `TestCompiledBodiesMatchTheTreeWalk` grows into
+  a suite that runs every `fiig test` in the repository (examples, the
+  standard library, `test/scenarios`) under each engine and compares
+  results, fault messages, fault stacks and trace spans. It runs in CI.
+- **Engines are chosen by a flag** (`-engine walk|compiled|native`) on
+  `fiig test`, so a difference can be reproduced from the command line.
+- **At most two engines at a time.** The tree walk retires as tier 4
+  arrives (§1, tier 1 step 3). With one maintainer (enterprise audit
+  §8.3), a third engine is a cost the project can't carry.
+
+### 4. Speed is checked on every change
+
+- **The suite grows.** ADR 0115's six workloads, plus: `while` (the loop
+  above), `json` (decoding and encoding a 10 KB body into a model),
+  `request` (one HTTP request through `fiig serve`, from accept to reply,
+  with a rule, a conversion and JSON), and `floats` (a loop over a
+  million floats). Each stands for something a real program does.
+- **Allocations are a hard gate.** Allocations per run are deterministic,
+  so they need no statistics. `compiler/runtime/testdata/bench.json`
+  records each workload's allocations; CI fails if a change raises one,
+  and a change that must raise one updates the file, so the increase
+  shows in the diff and is reviewed.
+- **Time is compared on the same machine.** Wall time on a shared CI
+  runner is noisy. A CI job runs the suite on the change and its base,
+  interleaved, ten times each, and compares them with `benchstat`; it
+  fails on a workload more than 10% slower with p < 0.05. Rust's
+  compiler runs a check like this on every merged change (rustc-perf).
+- **A history.** Each release's numbers are added to this ADR's results
+  section, so a slow drift across releases is visible even when no single
+  change tripped the gate.
+
+### 5. Every ADR says what it costs
+
+An ADR that adds or changes something a program runs gets a **Cost**
+section: what it allocates, whether that is per element or per call, and
+whether it needs anything §2 rules out. A feature that would make a tier
+impossible says so, and the decision is made knowing it.
+
+## Consequences
+
+- fiig's speed becomes a checked property, like its types: a change that
+  makes it slower fails CI or shows in a reviewed diff.
+- Tiers 1 and 2 should bring CPU-bound loops from Python's speed to about
+  Lua's interpreter; tier 4 to within a small factor of Go.
+- Tier 1 removes the fallback path, which also removes the chance that a
+  compiled body and the tree walk see different scopes.
+- The checker records types it computes and throws away today (tier 2).
+- The project carries a native code generator (tier 4), kept honest by
+  §3's differential suite.
+
+## Alternatives considered
+
+- **A JIT** (LuaJIT, V8, PyPy). The fastest interpreters do this, but it
+  is the largest piece of machinery of all, and Go can't easily generate
+  and run machine code. fiig's static types get much of what a JIT
+  speculates for, without it.
+- **A bytecode VM in place of closures.** ADR 0115 chose closures; with
+  slots and typed slots, a closure interpreter reaches similar speed
+  without an instruction set, an encoder or a disassembler.
+- **Native only, no interpreter.** It removes an engine but puts a Go
+  build into every `fiig test` and editor check, which ADR 0115 ruled out.
+- **Compiling to WebAssembly or LLVM.** Either loses `compiler/runtime`:
+  values, faults, capabilities and `serve` would be rewritten for the new
+  target. Go source reuses all of it.
+- **Kernels only (tier 3, no tiers 1, 2, 4).** It speeds what fiig
+  provides but leaves user code at Python's speed; and with no FFI, users
+  can't add their own kernels.
+- **No gate, numbers by hand.** That is how it works today, and how the
+  `while` loop's speed went unrecorded until the audit measured it.
+
+## Open questions
+
+1. **Where the time gate runs.** GitHub's shared runners (free, noisier,
+   so a 10% threshold may need widening) or a self-hosted runner on the
+   owner's server (steady, but a machine to keep up).
+2. **The targets.** Are 25 ns, then 10 ns, a `while` iteration and
+   100 MB/s of `parse` the right bars, or should tier 2's be set after
+   tier 1's numbers are in?
+3. **When tier 4 starts.** After tiers 1 to 3 land and are measured, or
+   alongside them, given that it is the largest piece.
+
+## Results
+
+To be filled in tier by tier, as ADR 0115's were. Compare a tier with
+`.github/perf-compare.sh`, which times both commits on the same machine,
+not with these numbers across days: the machine was shared while they
+were taken.
+
+### Baseline (2026-12-02, `alpha.4.2` at 2da47ea, AMD Ryzen 9 7950X)
+
+`go test ./compiler/runtime -run '^$' -bench . -benchmem -count 5`,
+median; allocations from `testdata/bench.json`.
+
+| Workload | Time per run | Allocations per run |
+|---|---|---|
+| bytes (1 MiB) | 28.5 ms (27 ns a byte) | 5 |
+| build (10,000 each) | 2.46 ms | 40,137 |
+| records (10,000) | 8.13 ms | 59,751 |
+| murmur2 (10,000 keys) | 224 ms | 1,460,415 |
+| calls (100,000) | 102 ms | 368,934 |
+| parse (10,000 DataRows) | 15.8 ms (28 MB/s) | 110,002 |
+| while (10M iterations) | 520 to 630 ms (52 to 63 ns an iteration) | 6 |
+| json (10 KB, decoded and encoded) | 344 us (21 MB/s) | 3,551 |
+| floats (1M) | 72.9 ms (73 ns a float) | 1,999,004 |
+
+`floats` allocates twice a float: a float isn't cached as small ints are,
+so each `x * x` and each new `sum` is boxed. Tier 2 removes both.
+
+### Tier 1, step 2, first part: `match` values, unary minus, map literals, field chains
+
+Compiled: `match` used as a value, unary `-`, map literals, a field read
+on any expression (`a.b.c`, `f(x).name`), and a method called on a
+local's field (`order.items.length()`). A name that isn't a local still
+goes to the tree walk, since it may be an enum, a config, a group or an
+imported package.
+
+`.github/perf-compare.sh` against 2da47ea, six interleaved runs each:
+
+| Workload | Before | After | Change |
+|---|---|---|---|
+| murmur2 | 129 ms | 99.3 ms | -23% |
+| build | 2.14 ms | 1.86 ms | -13% |
+| bytes | 26.0 ms | 25.7 ms | -1% |
+| records, calls, parse | | | no significant change |
+
+murmur2's allocations fell from 1,460,415 to 1,361,325 a run.
