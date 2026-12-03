@@ -14,8 +14,8 @@ Status markers used throughout:
 | `[decided]` | ADR accepted, not yet implemented |
 | `[unattested]` | ADR accepted and implemented, but no example uses it yet |
 
-Proposed syntax — nothing you can rely on — is quarantined in **Part 2** at
-the bottom.
+**Part 2**, at the bottom, covers later additions and the gaps with no
+design yet.
 
 ---
 
@@ -771,46 +771,51 @@ gateway openSecure(host: string, port: int) -> Result<Connection, SocketError>
 
 ---
 
-# Part 2 — Proposed, not decided
+# Part 2 — Later additions, and what has no design
 
-**Do not treat anything below as settled.** None of it parses today.
+Parts of the language built after Part 1 was written, then the gaps no ADR
+has designed yet.
 
-## ADR 0043 — interfaces `[proposed]`
+## ADR 0043 — interfaces `[built]`
 
-A declaration listing gateway signatures that a whole *package* fulfills.
-Fulfillment is declared in the manifest's `provides` and verified
-structurally — there is no `implements` on any declaration.
+A declaration listing the gateway signatures a provider fulfills. A
+provider is a `capability` group that says `provides`; the checker matches
+its gateways to the interface structurally (P1, P2). Corpus:
+`examples/acme-payments`, `acme-stripe`, `acme-square`, `checkout-app`.
 
 ```fiig
-// The keyword is `interface` (settled 2026-10-22). `capability` stays with
-// ADR 0042's five primitives above.
+// acme.payments: declared only because a caller chooses between
+// implementations.
 interface PaymentProvider {
-    charge(orderId: string, amount: int) -> Result<string, PaymentError>;
-    refund(reference: string) -> Result<None, PaymentError>;
+    charge(request: ChargeRequest) -> Result<string, string>;
 }
-```
 
-```json
-{ "path": "acme/stripe", "capabilities": ["HttpClient"], "provides": ["PaymentProvider"] }
+// acme.stripe: the provider. No other file mentions the interface.
+capability Stripe provides payments.PaymentProvider {
+    gateway charge(request: payments.ChargeRequest) -> Result<string, string> requires Client {
+        ...
+    }
+}
 ```
 
 ```fiig
-// The import name IS the value. A rule may select and return a provider but
-// may never invoke one; the call happens in an activity or workflow.
-use acme/stripe
-use acme/square
+// The imported group is the value. A rule may select and return a provider
+// but never call one; the call happens in an activity or workflow, through
+// a capitalized local, since it holds a capability (§6).
+rule choosePaymentProvider(merchant: core.PayingMerchant) -> payments.PaymentProvider {
+    if (merchant.inEurope) {
+        return Square;
+    }
+    return Stripe;
+}
 
-rule choosePaymentProvider(merchant: Merchant) -> PaymentProvider {
-    if (merchant.region == Region.EU) { return square; }
-    return stripe;
+activity takePayment(merchant: core.PayingMerchant, request: payments.ChargeRequest)
+        -> Result<string, string> {
+    Provider = choosePaymentProvider(merchant);
+    reference = Provider.charge(request)?;
+    return Ok(reference);
 }
 ```
-
-Open within 0043: whether interfaces may also hold **rule** signatures (pure
-members), which would be the extension point for a third-party discount
-policy. Also open: whether a default-implementation body is allowed — argued
-against, since it would put executable code inside a signature list and leave
-it absent from the registry.
 
 ## ADR 0046 — enum dispatch and variant constants `[implemented]`
 
@@ -821,8 +826,8 @@ the enum is the dispatch index and exhaustiveness is the completeness check.
 // Constant schema on the enum HEADER; each row supplies values with `:`,
 // exactly like ordinary construction. `key` marks a lookup column.
 enum DeductionSource(key code: string, key aliases: List<string>, layout: FieldLayout) {
-    Acme(   code: "ACME", aliases: ["ACMEINC", "ACME-INC"], layout: FieldLayout.FixedWidth)
-    Globex( code: "GLBX", aliases: [],                      layout: FieldLayout.Csv)
+    Acme(   code: "ACME", aliases: ["ACMEINC", "ACME-INC"], layout: FieldLayout.FixedWidth),
+    Globex( code: "GLBX", aliases: [],                      layout: FieldLayout.Csv),
     Initech(code: "INIT", aliases: ["INITECH"],             layout: FieldLayout.Csv)
 }
 
@@ -877,8 +882,8 @@ too: inside a fake, the first call sees 1. Every test gets a clock at
 // USER-DEFINED GENERICS. No declaration takes a type parameter. Entangled
 // with iteration: a reusable "apply this to each item" needs a rule value.
 
-// TWO-WAY CONVERSION. ADR 0004 settled that both directions live in one
-// declaration; how they're written inside it is undesigned.
+// TWO-WAY CONVERSION. Deferred (ADR 0004): if it is ever added, both
+// directions live in one declaration; how they're written is undesigned.
 
 // LITERAL PATTERNS for floats and decimals. ADR 0130 allows int, string and
 // bool; a float's last bit and a decimal's scale make `1.5 -> ...` a trap.
