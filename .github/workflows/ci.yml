@@ -1,5 +1,5 @@
 # Tests on every push to main or a release branch (alpha.4.2, the next
-# release's work) and every pull request: both Go modules, vet, and gofmt;
+# release's work) and every pull request: all three Go modules, vet, and gofmt;
 # the interpreter's speed against the previous commit (ADR 0154 §4); and
 # the IntelliJ plugin (ADR 0090): its tests and the Plugin Verifier.
 name: ci
@@ -21,6 +21,9 @@ jobs:
       - run: go test ./...
       - run: go test ./...
         working-directory: libraries/sql
+      # The corpus modules, checked against their lockfiles (ADR 0153).
+      - run: go test ./...
+        working-directory: cmd/fiig
       - run: go vet ./... && (cd libraries/sql && go vet ./...) && (cd cmd/fiig && go vet ./...)
       - name: gofmt
         run: test -z "$(gofmt -l compiler tooling cmd libraries)"

@@ -23,6 +23,18 @@ so a program migrates once per release, and each is listed under
 - **Formulas and rules fail with their own types** (ADR 0151). A formula
   may not fail with an error type a rule in its package fails with (K6),
   and a rule fails with a type it declares, not a primitive (F3).
+- **Standard library helpers moved into groups** (ADR 0151). Add the
+  group's `use` and call through it:
+
+  | Was | Is |
+  |---|---|
+  | `use fiig.http;` `http.formEncode(...)`, and `pathSegment`, `isToken`, `headerValue` | `use fiig.http.syntax;` `syntax.formEncode(...)` |
+  | `use fiig.time;` `time.formatIso(...)`, and `formatBasic`, `formatHttp`, `formatRfc5322`, `parseIso`, `toDateTime`, `toMillis`, `weekday` | `use fiig.time.calendar;` `calendar.formatIso(...)` |
+  | `time.zeroPad` | private; no replacement |
+
+  The protocol code of `fiig.http`, `fiig.smtp` and the drivers moved into
+  groups too (ADR 0151's table). A program that called one of those
+  helpers directly names its group the same way.
 - **A Result bound to a name nothing reads is F1.** Read it, propagate it
   with `?`, or `match` on it.
 - **A `serve` block can't name a cli adapter** (O1). fiig doesn't run cli
@@ -55,9 +67,21 @@ so a program migrates once per release, and each is listed under
 - **`fiig catalog`** reads the packages built into the toolchain.
 - **`fiig lock`** resolves a program's dependencies and writes its
   lockfile (ADR 0153).
+- **`fiig test -engine walk`** runs tests on the tree-walking interpreter,
+  to compare with the compiled one (ADR 0154 §3).
 - **A test can ask where an imported package's setting comes from**:
   `Settings.source("abs.url")` in a test names a setting a package it
   imports reads (ADR 0140 §4, Hearsay G72).
+
+### Faster
+
+Programs run on compiled closures with slot-addressed locals, and floats
+are no longer boxed (ADR 0154, tiers 1 to 3 in part). Nothing in a
+program changes. On the benchmark workloads: a `while` iteration from
+52 ns to 27 ns, float arithmetic from 73 ns to 26 ns with no allocation,
+parsing Postgres rows from about 30 to 65 MB/s, and reading bytes from
+27 to 17 ns each. CI fails a change that allocates more on any workload,
+and times each push and pull request against the commit before it.
 
 ### Bundled packages
 
