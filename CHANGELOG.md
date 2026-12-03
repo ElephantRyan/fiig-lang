@@ -1,0 +1,65 @@
+# Changelog
+
+Each release's notes, newest first. A release's GitHub page shows its
+section of this file. Releases before v0.1.0-alpha.4.2 have no entry.
+
+fiig is alpha: a release may break programs. Breaking changes are batched,
+so a program migrates once per release, and each is listed under
+**Breaking** with what to change. `fiig fmt -w` makes the changes it can.
+
+## v0.1.0-alpha.4.2 (unreleased)
+
+### Breaking
+
+- **Old statement forms are errors** (ADR 0142 step 2). The forms step 1
+  accepted with a rewrite (no `;`, `and`/`or`/`not`, `if` without
+  parentheses) no longer parse.
+- **A declaration's name is cased by its kind** (ADR 0051 §2.3, N1). `model`
+  and `enum` names start uppercase; `rule`, `conversion`, `activity`,
+  `gateway`, `workflow` and private helper names start lowercase.
+- **The drivers are bundled packages** (ADR 0152). Rename the dependency
+  and every `use`: `fiig.postgres` is `com.degeneratedevelopment.postgres`,
+  and likewise `kafka`, `redis` and `s3`. Call sites don't change.
+- **Formulas and rules fail with their own types** (ADR 0151). A formula
+  may not fail with an error type a rule in its package fails with (K6),
+  and a rule fails with a type it declares, not a primitive (F3).
+- **A Result bound to a name nothing reads is F1.** Read it, propagate it
+  with `?`, or `match` on it.
+- **A `serve` block can't name a cli adapter** (O1). fiig doesn't run cli
+  adapters yet; `fiig run` runs the workflow a command names.
+- **`TransactionalProvider.Begin` takes `TxOptions`** (ADR 0119), for Go
+  code that implements or fakes one.
+- **`fiig.stream.Delivery` has `key` and `headers`** (ADR 0118), for code
+  that builds one by hand, such as a test fake.
+- **Lockfiles record `source` relative to the package.** The first
+  `fiig check` rewrites each lockfile once.
+
+### Added
+
+- **Savepoints and read-only transactions** (ADR 0119):
+  `savepoint f(...)` undoes one call's writes when it returns `Err`, and
+  `transaction Database readOnly { ... }` refuses writes (C6, C7, C8).
+- **Stream routes bind a record's key and headers** (ADR 0118):
+  `traceId: string | None from header "trace-id"`, `orderKey: string from
+  key` (I11).
+- **Public-key signatures and `fiig.jwt`** (ADR 0146), and database
+  sessions that connect only to write.
+- **An application's concurrency default and maximum** (ADR 0149).
+- **JSON logs** (ADR 0150): `-log-format json`, `FIIG_LOG_LEVEL`, and HTTP
+  fields named as OpenTelemetry names them.
+- **A formula may return a `Result`** (ADR 0151), and a `formulas` group may
+  keep private helpers.
+- **`fiig catalog`** reads the packages built into the toolchain.
+
+### Bundled packages
+
+All four are new paths at `1.0.0`: `com.degeneratedevelopment.postgres`,
+`.kafka`, `.redis` and `.s3`. Kafka and Redis deliveries now carry a
+record's key and headers.
+
+### Fixed
+
+- A lockfile no longer depends on the directory `fiig check` ran from.
+- An app with a cli adapter passed `fiig check` and then failed at
+  `fiig serve`; it now fails at check.
+- A float can't be a stream key.
