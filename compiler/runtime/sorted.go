@@ -17,20 +17,31 @@ func (in *Interp) evalSorted(ctx context.Context, e *syntax.SortedExpr, env *Env
 	if fault != nil || earlyReturn {
 		return list, earlyReturn, fault
 	}
-	elems := list.(List).Elems
-	keys := make([][]Value, len(elems))
 	// One scope for the keys, emptied for each element (ADR 0115 §3).
 	keyEnv := env.Child()
-	for i, elem := range elems {
+	return sortedOver(e, list.(List).Elems, func(elem Value, into []Value) (Value, bool, *Fault) {
 		keyEnv.reset()
 		keyEnv.Bind(e.Var, elem)
-		keys[i] = make([]Value, len(e.Keys))
 		for j, k := range e.Keys {
 			v, earlyReturn, fault := in.evalExpr(ctx, k.Key, keyEnv)
 			if fault != nil || earlyReturn {
 				return v, earlyReturn, fault
 			}
-			keys[i][j] = v
+			into[j] = v
+		}
+		return nil, false, nil
+	})
+}
+
+// sortedOver is a sorted form over elems, with keysOf evaluating one
+// element's keys into into: the tree walk's, or compiled code's (ADR 0154
+// tier 1).
+func sortedOver(e *syntax.SortedExpr, elems []Value, keysOf func(Value, []Value) (Value, bool, *Fault)) (Value, bool, *Fault) {
+	keys := make([][]Value, len(elems))
+	for i, elem := range elems {
+		keys[i] = make([]Value, len(e.Keys))
+		if v, earlyReturn, fault := keysOf(elem, keys[i]); fault != nil || earlyReturn {
+			return v, earlyReturn, fault
 		}
 	}
 	order := make([]int, len(keys))

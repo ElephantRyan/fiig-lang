@@ -18,7 +18,18 @@ func (in *Interp) evalListForm(ctx context.Context, e *syntax.ListForm, env *Env
 	if fault != nil || earlyReturn {
 		return v, earlyReturn, fault
 	}
-	elems := v.(List).Elems
+	// One scope for the body, emptied for each element (ADR 0115 §3).
+	bodyEnv := env.Child()
+	return in.listFormOver(e, v.(List).Elems, func(elem Value) (Value, bool, *Fault) {
+		bodyEnv.reset()
+		bodyEnv.Bind(e.Var, elem)
+		return in.evalExpr(ctx, e.Body, bodyEnv)
+	})
+}
+
+// listFormOver is a list form over elems, with body evaluating the body
+// for one element: the tree walk's, or compiled code's (ADR 0154 tier 1).
+func (in *Interp) listFormOver(e *syntax.ListForm, elems []Value, body func(Value) (Value, bool, *Fault)) (Value, bool, *Fault) {
 	var (
 		out     []Value
 		groups  Map       // key -> Int, the group's index in members
@@ -37,12 +48,8 @@ func (in *Interp) evalListForm(ctx context.Context, e *syntax.ListForm, env *Env
 		}
 	}
 	plus := &syntax.BinaryExpr{Span: e.Span, Op: syntax.OpAdd}
-	// One scope for the body, emptied for each element (ADR 0115 §3).
-	bodyEnv := env.Child()
 	for _, elem := range elems {
-		bodyEnv.reset()
-		bodyEnv.Bind(e.Var, elem)
-		b, earlyReturn, fault := in.evalExpr(ctx, e.Body, bodyEnv)
+		b, earlyReturn, fault := body(elem)
 		if fault != nil || earlyReturn {
 			return b, earlyReturn, fault
 		}
@@ -129,6 +136,16 @@ func (in *Interp) evalMapErr(ctx context.Context, e *syntax.ListForm, env *Env) 
 	if fault != nil || earlyReturn {
 		return v, earlyReturn, fault
 	}
+	return mapErrOver(v, func(err Value) (Value, bool, *Fault) {
+		bodyEnv := env.Child()
+		bodyEnv.Bind(e.Var, err)
+		return in.evalExpr(ctx, e.Body, bodyEnv)
+	})
+}
+
+// mapErrOver is mapErr on v, with body evaluating the body for an Err's
+// value.
+func mapErrOver(v Value, body func(Value) (Value, bool, *Fault)) (Value, bool, *Fault) {
 	r, ok := v.(Result)
 	if !ok {
 		return nil, false, Faultf("mapErr takes a Result, got %s", v)
@@ -136,9 +153,7 @@ func (in *Interp) evalMapErr(ctx context.Context, e *syntax.ListForm, env *Env) 
 	if r.Ok {
 		return r, false, nil
 	}
-	bodyEnv := env.Child()
-	bodyEnv.Bind(e.Var, r.Value)
-	b, earlyReturn, fault := in.evalExpr(ctx, e.Body, bodyEnv)
+	b, earlyReturn, fault := body(r.Value)
 	if fault != nil || earlyReturn {
 		return b, earlyReturn, fault
 	}

@@ -370,6 +370,35 @@ func TestCompiledBodiesMatchTheTreeWalk(t *testing.T) {
     }
     return append(out, "${total}");
 }`}, "f", map[string]Value{"m": Map{}.Put(Str("a"), Int(1)).Put(Str("b"), Int(2)).Put(Str("c"), Int(3)).Put(Str("d"), Int(4))}},
+		{"list forms", []string{`rule f(xs: List<int>, fs: List<float>, words: List<string>, ok: Result<int, string>, bad: Result<int, string>) -> List<string> {
+    x = 1000;
+    evens = filter(x in xs): x % 2 == 0;
+    squares = map(n in xs): n * n;
+    nested = map(a in xs): count(b in xs): b < a;
+    byParity = groupBy(n in xs): n % 2;
+    longest = maxOrNone(w in words): w.length();
+    none: List<int> = [];
+    sorted1 = sorted(w in words): w.length() then w descending;
+    return ["${evens}", "${squares}", "${nested}", "${byParity}", "${count(n in xs): n > 2}",
+        "${any(n in xs): n == 3}", "${all(n in xs): n > 0}", "${sum(n in xs): n * 2}",
+        "${sum(v in fs): v / 2.0}", "${max(n in xs): 0 - n}", "${min(w in words): w}", "${longest}",
+        "${minOrNone(n in none): n}", "${sum(n in none): n}", "${mapErr(e in ok): e.length()}",
+        "${mapErr(e in bad): e.length()}", "${sorted1}", "${x}"];
+}`}, "f", map[string]Value{
+			"xs": List{Elems: []Value{Int(3), Int(1), Int(4), Int(1), Int(5)}}, "fs": List{Elems: []Value{Float(1.5), Float(2)}},
+			"words": List{Elems: []Value{Str("pear"), Str("fig"), Str("kiwi"), Str("apple")}},
+			"ok":    Result{Ok: true, Value: Int(1)}, "bad": Result{Ok: false, Value: Str("broken")}}},
+		{"the max of an empty list", []string{`rule f(xs: List<int>) -> int {
+    return max(n in xs): n;
+}`}, "f", map[string]Value{"xs": List{}}},
+		{"json", []string{`model Item {
+    sku: string;
+    quantity: int;
+}`, `rule f(good: bytes, bad: bytes) -> List<string> {
+    a: Result<Item, JsonError> = json.decode(good);
+    b: Result<Item, JsonError> = json.decode(bad);
+    return ["${a}", "${b}", "${json.encode(Item(sku: "x", quantity: 2)).utf8()}"];
+}`}, "f", map[string]Value{"good": Bytes{B: []byte(`{"sku": "a", "quantity": 3}`)}, "bad": Bytes{B: []byte(`{"sku": 4}`)}}},
 		// ADR 0154 tier 1: nodes compiled since ADR 0115.
 		{"unary minus", []string{`rule f(a: int, x: float) -> List<string> {
     return ["${-a}", "${-(a + 1)}", "${-x}", "${-(-a)}"];

@@ -48,6 +48,7 @@ var workloads = []struct {
 	{"json", workloadJson},
 	{"floats", workloadFloats},
 	{"enums", workloadEnums},
+	{"forms", workloadForms},
 }
 
 func BenchmarkBytes(b *testing.B)   { benchWorkload(b, workloadBytes) }
@@ -60,6 +61,7 @@ func BenchmarkWhile(b *testing.B)   { benchWorkload(b, workloadWhile) }
 func BenchmarkJson(b *testing.B)    { benchWorkload(b, workloadJson) }
 func BenchmarkFloats(b *testing.B)  { benchWorkload(b, workloadFloats) }
 func BenchmarkEnums(b *testing.B)   { benchWorkload(b, workloadEnums) }
+func BenchmarkForms(b *testing.B)   { benchWorkload(b, workloadForms) }
 
 func benchWorkload(b *testing.B, build func(testing.TB) workloadRun) {
 	w := build(b)
@@ -360,6 +362,31 @@ private {
     }
 }`)
 	return workloadRun{in: in, entry: "levels", args: map[string]Value{"n": Int(100_000)}}
+}
+
+// forms: list forms over 10,000 orders: filtering, mapping, summing,
+// grouping and sorting, as a report does.
+func workloadForms(b testing.TB) workloadRun {
+	orders := make([]Value, 10_000)
+	for i := range orders {
+		orders[i] = Record{TypeName: "Order", Fields: map[string]Value{
+			"region": Str([]string{"north", "south", "east"}[i%3]), "quantity": Int(int64(i%7 + 1)), "cents": Int(int64(i%500 + 99)),
+		}}
+	}
+	in := benchInterp(b, `model Order {
+    region: string;
+    quantity: int;
+    cents: int;
+}`, `rule report(orders: List<Order>) -> int {
+    big = filter(o in orders): o.quantity * o.cents > 1000;
+    totals = map(o in big): o.quantity * o.cents;
+    regions = groupBy(o in orders): o.region;
+    top = sorted(o in big): o.cents descending then o.quantity;
+    north = count(o in orders): o.region == "north";
+    total = sum(t in totals): t;
+    return total + regions.length() + top.length() + north;
+}`)
+	return workloadRun{in: in, entry: "report", args: map[string]Value{"orders": List{Elems: orders}}}
 }
 
 // BenchmarkCallsTraced is BenchmarkCalls with a tracer that wants only

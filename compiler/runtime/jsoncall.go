@@ -15,7 +15,15 @@ import (
 // recorded on the call (§2); input that isn't JSON or doesn't fit is an
 // Err(JsonError), not a fault.
 func (in *Interp) callJson(ctx context.Context, e *syntax.CallExpr, member string, env *Env) (Value, bool, *Fault) {
-	vals, early, earlyReturn, fault := in.evalArgsPositional(ctx, e.Args, env)
+	return in.callJsonWith(e, member, func(i int) (Value, bool, *Fault) {
+		return in.evalExpr(ctx, e.Args[i].Value, env)
+	})
+}
+
+// callJsonWith is callJson with each argument evaluated by eval (ADR
+// 0154 tier 1).
+func (in *Interp) callJsonWith(e *syntax.CallExpr, member string, eval argEval) (Value, bool, *Fault) {
+	vals, early, earlyReturn, fault := argsPositional(e.Args, eval)
 	if fault != nil || earlyReturn {
 		return early, earlyReturn, fault
 	}

@@ -5,12 +5,15 @@
 # says the difference is real (p < 0.05), fails the job.
 #
 #   .github/perf-compare.sh <base commit>
+#
+# PERF_RUNS sets the runs of each (10), PERF_LIMIT the percentage that
+# fails (10), and PERF_BENCH which benchmarks run (every workload).
 set -euo pipefail
 
 base=${1:?usage: perf-compare.sh <base commit>}
 runs=${PERF_RUNS:-10}
 limit=${PERF_LIMIT:-10}
-bench='^Benchmark(Bytes|Build|Records|Murmur2|Calls|Parse|While|Json|Floats|Enums)$'
+bench=${PERF_BENCH:-'^Benchmark(Bytes|Build|Records|Murmur2|Calls|Parse|While|Json|Floats|Enums|Forms)$'}
 work=$(mktemp -d)
 trap 'git worktree remove --force "$work/base" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 

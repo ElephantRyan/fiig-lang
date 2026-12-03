@@ -55,14 +55,22 @@ func compileCall(e *syntax.CallExpr, r *resolver) cexpr {
 		}
 		return compileDeclCall(e, callee.Name, args, fallback)
 	case *syntax.FieldAccess:
+		if target, ok := callee.Target.(*syntax.Ident); ok && target.Name == types.JsonGroup {
+			// json.decode reads into the type the checker recorded on the
+			// call, which DecodeInto holds too (ADR 0073 §2).
+			at, member := r.slotOf(target.Name), callee.Field
+			return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+				if env.local(at, target.Name) != nil {
+					return fallback(in, ctx, env)
+				}
+				return in.callJsonWith(e, member, func(i int) (Value, bool, *Fault) { return args[i](in, ctx, env) })
+			}
+		}
 		if e.HandlesConflicts || e.DecodeInto != nil {
 			return nil
 		}
 		switch target := callee.Target.(type) {
 		case *syntax.Ident:
-			if target.Name == types.JsonGroup {
-				return nil
-			}
 			return compileMethodCall(e, target.Name, callee.Field, args, compileQualified(e, callee, args), r)
 		case *syntax.BytesLit, *syntax.CallExpr, *syntax.ListLit, *syntax.ParenExpr, *syntax.StringLit:
 			return compileValueMethodCall(e, compileExpr(target, r), callee.Field, args, r)

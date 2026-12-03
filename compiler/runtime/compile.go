@@ -553,6 +553,10 @@ func compileExpr(e syntax.Expr, r *resolver) cexpr {
 		return compileMatchValue(e.Match, r)
 	case *syntax.MapLit:
 		return compileMapLit(e, r)
+	case *syntax.ListForm:
+		return compileListForm(e, r)
+	case *syntax.SortedExpr:
+		return compileSorted(e, r)
 	case *syntax.BytesLit:
 		return compileBytesLit(e, r)
 	case *syntax.FieldAccess:
@@ -822,6 +826,72 @@ func compileMatchValue(s *syntax.MatchStmt, r *resolver) cexpr {
 			return nil, false, Faultf("a match arm used as a value ended without a value")
 		}
 		return nil, false, Faultf("no match arm matched %s", v)
+	}
+}
+
+// compileListForm is evalListForm: the body runs compiled, in a scope of
+// its own binding the form's variable, emptied for each element.
+func compileListForm(e *syntax.ListForm, r *resolver) cexpr {
+	iterable := compileExpr(e.Iterable, r)
+	names := r.open()
+	slot := r.declare(e.Var, false)
+	body := compileExpr(e.Body, r)
+	r.close()
+	name := e.Var
+	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+		v, earlyReturn, fault := iterable(in, ctx, env)
+		if fault != nil || earlyReturn {
+			return v, earlyReturn, fault
+		}
+		eval := func(elem Value) (Value, bool, *Fault) {
+			bodyEnv := env.scratch(names)
+			bodyEnv.slots[slot] = binding{name: name, v: elem}
+			return body(in, ctx, bodyEnv)
+		}
+		if e.Form == "mapErr" {
+			return mapErrOver(v, eval)
+		}
+		list, ok := v.(List)
+		if !ok {
+			return nil, false, Faultf("%s takes a List, got %s", e.Form, v)
+		}
+		return in.listFormOver(e, list.Elems, eval)
+	}
+}
+
+// compileSorted is evalSorted: the keys run compiled, in a scope of their
+// own binding the form's variable, emptied for each element.
+func compileSorted(e *syntax.SortedExpr, r *resolver) cexpr {
+	iterable := compileExpr(e.Iterable, r)
+	names := r.open()
+	slot := r.declare(e.Var, false)
+	keys := make([]cexpr, len(e.Keys))
+	for i, k := range e.Keys {
+		keys[i] = compileExpr(k.Key, r)
+	}
+	r.close()
+	name := e.Var
+	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+		v, earlyReturn, fault := iterable(in, ctx, env)
+		if fault != nil || earlyReturn {
+			return v, earlyReturn, fault
+		}
+		list, ok := v.(List)
+		if !ok {
+			return nil, false, Faultf("sorted takes a List, got %s", v)
+		}
+		return sortedOver(e, list.Elems, func(elem Value, into []Value) (Value, bool, *Fault) {
+			keyEnv := env.scratch(names)
+			keyEnv.slots[slot] = binding{name: name, v: elem}
+			for j, key := range keys {
+				v, earlyReturn, fault := key(in, ctx, keyEnv)
+				if fault != nil || earlyReturn {
+					return v, earlyReturn, fault
+				}
+				into[j] = v
+			}
+			return nil, false, nil
+		})
 	}
 }
 

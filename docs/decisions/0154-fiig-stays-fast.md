@@ -367,6 +367,21 @@ times: 40 ms and 4 allocations an iteration before this part, 26 ms and
 Allocations a run fell from 40,136 to 30,136 for `build` and from 59,750
 to 50,005 for `records`.
 
-Still falling back: `json` calls, list forms, `sorted`, `concurrent`,
-`retry`, `savepoint`, transactions, `expect`, `HttpResponse(...)`, a
-Database query the checker typed, and a `conflicts` call.
+### Tier 1, step 2, third part: list forms, `sorted`, `json`
+
+The list forms (`filter`, `map`, `count`, `any`, `all`, `groupBy`,
+`sum`, `max`, `min` and their `OrNone` forms, `mapErr`) and `sorted` run
+their bodies compiled, each in a scope of its own holding the form's
+variable. The tree walk and compiled code share each form's logic
+(`listFormOver`, `mapErrOver`, `sortedOver`) and differ only in how the
+body is evaluated. `json.encode` and `json.decode` take their argument
+compiled.
+
+A new workload, `forms`, filters, maps, sums, groups and sorts 10,000
+orders. Against ea2ae27, with the same workload: 4.93 ms and 57,029
+allocations a run before, 2.95 ms and 11,852 after (-40%). The other
+workloads didn't change.
+
+Still falling back: `concurrent`, `retry`, `savepoint`, transactions,
+`expect`, `HttpResponse(...)`, a Database query the checker typed, and a
+`conflicts` call. The first four also run their bodies in the tree walk.
