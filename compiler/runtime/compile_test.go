@@ -261,6 +261,57 @@ func TestCompiledBodiesMatchTheTreeWalk(t *testing.T) {
     }
     return t;
 }`}, "f", map[string]Value{"n": Int(5)}},
+		// ADR 0154 tier 1: nodes compiled since ADR 0115.
+		{"unary minus", []string{`rule f(a: int, x: float) -> List<string> {
+    return ["${-a}", "${-(a + 1)}", "${-x}", "${-(-a)}"];
+}`}, "f", map[string]Value{"a": Int(70000), "x": Float(2.5)}},
+		{"unary minus overflow", []string{`rule f(a: int) -> int {
+    b = a - 1;
+    return -(b - 9223372036854775807);
+}`}, "f", map[string]Value{"a": Int(0)}},
+		{"match values", []string{`enum Shade {
+    Light,
+    Dark
+}`, `rule f(n: int, s: Shade) -> List<string> {
+    word = match (n % 3) {
+        0 -> "fizz",
+        1 -> "one",
+        other -> "${other} left"
+    };
+    shade = match (s) {
+        Shade.Light -> "light",
+        Shade.Dark -> "dark"
+    };
+    return [word, shade, label(n)];
+}
+
+private {
+    label(n: int) -> string {
+        return match (n > 10) {
+            true -> {
+                big = n * 2;
+                return "big ${big}";
+            },
+            false -> "small"
+        }
+    }
+}`}, "f", map[string]Value{"n": Int(14), "s": EnumValue{TypeName: "Shade", Variant: "Dark"}}},
+		{"map literals", []string{`rule f(a: string, b: string) -> Map<string, int> {
+    return [a: 1, b: 2, "${a}${b}": 3];
+}`}, "f", map[string]Value{"a": Str("x"), "b": Str("y")}},
+		{"a repeated map key", []string{`rule f(a: string, b: string) -> Map<string, int> {
+    return [a: 1, b: 2];
+}`}, "f", map[string]Value{"a": Str("x"), "b": Str("x")}},
+		{"field chains", []string{`model Inner {
+    n: int;
+    tags: List<string>;
+}`, `model Outer {
+    inner: Inner;
+    name: string;
+}`, `rule f(k: int) -> List<int> {
+    o = Outer(inner: Inner(n: k, tags: ["a", "b"]), name: "outer");
+    return [o.inner.n, o.inner.tags.length(), o.name.length(), Outer(inner: o.inner, name: "x").inner.n + 1];
+}`}, "f", map[string]Value{"k": Int(7)}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

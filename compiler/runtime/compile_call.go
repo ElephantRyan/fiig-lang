@@ -50,6 +50,22 @@ func compileCall(e *syntax.CallExpr) cexpr {
 			return compileMethodCall(e, target.Name, callee.Field, args, fallback)
 		case *syntax.BytesLit, *syntax.CallExpr, *syntax.ListLit, *syntax.ParenExpr, *syntax.StringLit:
 			return compileValueMethodCall(e, compileExpr(target), callee.Field, args)
+		case *syntax.FieldAccess:
+			// `order.items.length()` calls a method on a field, but
+			// `alias.Capability.call()` names an imported capability:
+			// which it is depends on whether the root is a local.
+			root, isName := target.Target.(*syntax.Ident)
+			if !isName {
+				return nil
+			}
+			method := compileValueMethodCall(e, compileExpr(target), callee.Field, args)
+			at := new(slot)
+			return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+				if env.lookup(root.Name, at) == nil {
+					return fallback(in, ctx, env)
+				}
+				return method(in, ctx, env)
+			}
 		}
 	}
 	return nil

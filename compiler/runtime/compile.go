@@ -461,6 +461,12 @@ func compileExpr(e syntax.Expr) cexpr {
 		}
 	case *syntax.BinaryExpr:
 		return compileBinary(e)
+	case *syntax.NegExpr:
+		return compileNeg(e)
+	case *syntax.MatchExpr:
+		return compileMatchValue(e.Match)
+	case *syntax.MapLit:
+		return compileMapLit(e)
 	case *syntax.BytesLit:
 		return compileBytesLit(e)
 	case *syntax.FieldAccess:
@@ -593,26 +599,151 @@ func compileString(e *syntax.StringLit) cexpr {
 	}
 }
 
-// compileFieldAccess reads a local record's field directly; any other
-// target (a config, an enum, an imported package's enum, an expression)
-// goes to evalFieldAccess.
+// compileFieldAccess reads a field. A local's field is read directly; a
+// name that isn't a local (a config, an enum, a group) and an imported
+// package's enum go to evalFieldAccess; any other target is compiled, and
+// its field read as evalFieldAccess reads one.
 func compileFieldAccess(e *syntax.FieldAccess) cexpr {
-	target, ok := e.Target.(*syntax.Ident)
-	if !ok {
-		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
-			return in.evalFieldAccess(ctx, e, env)
-		}
+	walk := func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+		return in.evalFieldAccess(ctx, e, env)
 	}
-	name, field, at := target.Name, e.Field, new(slot)
-	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
-		if b := env.lookup(name, at); b != nil {
-			if rec, ok := b.v.(Record); ok {
-				if f, ok := rec.Fields[field]; ok {
-					return f, false, nil
+	field := e.Field
+	switch target := e.Target.(type) {
+	case *syntax.Ident:
+		name, at := target.Name, new(slot)
+		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+			if b := env.lookup(name, at); b != nil {
+				if rec, ok := b.v.(Record); ok {
+					if f, ok := rec.Fields[field]; ok {
+						return f, false, nil
+					}
 				}
 			}
+			return walk(in, ctx, env)
 		}
-		return in.evalFieldAccess(ctx, e, env)
+	case *syntax.FieldAccess:
+		// `alias.Enum.Variant` names an imported enum's variant; `a.b.c`
+		// reads fields. Which it is depends on whether the root is a local.
+		root, isName := target.Target.(*syntax.Ident)
+		value := compileExpr(target)
+		at := new(slot)
+		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+			if isName && env.lookup(root.Name, at) == nil {
+				return walk(in, ctx, env)
+			}
+			v, earlyReturn, fault := value(in, ctx, env)
+			if fault != nil || earlyReturn {
+				return v, earlyReturn, fault
+			}
+			return in.fieldOf(ctx, v, field)
+		}
+	}
+	value := compileExpr(e.Target)
+	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+		v, earlyReturn, fault := value(in, ctx, env)
+		if fault != nil || earlyReturn {
+			return v, earlyReturn, fault
+		}
+		return in.fieldOf(ctx, v, field)
+	}
+}
+
+// compileNeg is unary minus, as evalExpr does it.
+func compileNeg(e *syntax.NegExpr) cexpr {
+	operand := compileExpr(e.Operand)
+	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+		v, earlyReturn, fault := operand(in, ctx, env)
+		if fault != nil || earlyReturn {
+			return v, earlyReturn, fault
+		}
+		switch n := v.(type) {
+		case Float:
+			neg, _ := finite(-float64(n))
+			return Float(neg), false, nil
+		case Decimal:
+			return Decimal{n.Neg()}, false, nil
+		case Int:
+			neg, ok := intNeg(int64(n))
+			if !ok {
+				return nil, false, Faultf("integer overflow at %s: -(%d) does not fit in int", e.Start, n)
+			}
+			return intValue(neg), false, nil
+		}
+		return nil, false, Faultf("unary `-` operand is not a number (got %s)", v)
+	}
+}
+
+// compileMatchValue is evalMatchValue: a match used as a value.
+func compileMatchValue(s *syntax.MatchStmt) cexpr {
+	subject := compileExpr(s.Subject)
+	type arm struct {
+		pattern syntax.Pattern
+		expr    cexpr
+		block   *cblock
+	}
+	arms := make([]arm, len(s.Arms))
+	for i, a := range s.Arms {
+		arms[i].pattern = a.Pattern
+		switch body := a.Body.(type) {
+		case syntax.ExprBody:
+			arms[i].expr = compileExpr(body.Expr)
+		case *syntax.Block:
+			arms[i].block = compileBlock(body, false)
+		default:
+			return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+				return in.evalMatchValue(ctx, s, env)
+			}
+		}
+	}
+	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+		v, earlyReturn, fault := subject(in, ctx, env)
+		if fault != nil || earlyReturn {
+			return v, earlyReturn, fault
+		}
+		armEnv := env.scratch()
+		for _, a := range arms {
+			armEnv.reset()
+			if !MatchPattern(a.pattern, v, armEnv) {
+				continue
+			}
+			if a.expr != nil {
+				return a.expr(in, ctx, armEnv)
+			}
+			val, earlyReturn, fault := a.block.run(in, ctx, armEnv)
+			if fault != nil || earlyReturn {
+				return val, earlyReturn, fault
+			}
+			return nil, false, Faultf("a match arm used as a value ended without a value")
+		}
+		return nil, false, Faultf("no match arm matched %s", v)
+	}
+}
+
+// compileMapLit is a map literal, as evalExpr builds one: a repeated key
+// is a fault (ADR 0065 §5).
+func compileMapLit(e *syntax.MapLit) cexpr {
+	keys := make([]cexpr, len(e.Entries))
+	values := make([]cexpr, len(e.Entries))
+	for i, en := range e.Entries {
+		keys[i], values[i] = compileExpr(en.Key), compileExpr(en.Value)
+	}
+	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+		m := Map{}
+		for i := range keys {
+			k, earlyReturn, fault := keys[i](in, ctx, env)
+			if fault != nil || earlyReturn {
+				return k, earlyReturn, fault
+			}
+			v, earlyReturn, fault := values[i](in, ctx, env)
+			if fault != nil || earlyReturn {
+				return v, earlyReturn, fault
+			}
+			if _, dup := m.Get(k); dup {
+				return nil, false, Faultf("the map literal at %s repeats the key %s; build a map with repeated keys with put", e.Start, k)
+			}
+			m = m.Put(k, v)
+		}
+		return m, false, nil
 	}
 }
 

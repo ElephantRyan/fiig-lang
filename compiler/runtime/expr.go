@@ -378,25 +378,31 @@ func (in *Interp) evalFieldAccess(ctx context.Context, e *syntax.FieldAccess, en
 	if fault != nil || earlyReturn {
 		return target, earlyReturn, fault
 	}
+	return in.fieldOf(ctx, target, e.Field)
+}
+
+// fieldOf is field read from a value: an enum value's header constant or
+// a record's field.
+func (in *Interp) fieldOf(ctx context.Context, target Value, field string) (Value, bool, *Fault) {
 	if ev, ok := target.(EnumValue); ok {
 		consts, fault := in.headerConsts(ctx, ev)
 		if fault != nil {
 			return nil, false, fault
 		}
-		if v, ok := consts[e.Field]; ok {
+		if v, ok := consts[field]; ok {
 			return v, false, nil
 		}
 	}
 	rec, ok := target.(Record)
 	if !ok {
 		if s, ok := target.(Str); ok {
-			return s, false, Faultf("%s has no field %q", s, e.Field)
+			return s, false, Faultf("%s has no field %q", s, field)
 		}
-		return nil, false, Faultf("%s has no field %q", target, e.Field)
+		return nil, false, Faultf("%s has no field %q", target, field)
 	}
-	v, ok := rec.Fields[e.Field]
+	v, ok := rec.Fields[field]
 	if !ok {
-		return nil, false, Faultf("%s has no field %q", rec, e.Field)
+		return nil, false, Faultf("%s has no field %q", rec, field)
 	}
 	return v, false, nil
 }
