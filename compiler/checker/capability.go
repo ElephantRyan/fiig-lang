@@ -387,7 +387,8 @@ func (c *checker) pkgOf(decl syntax.Decl) *types.Package {
 		}
 	}
 	for _, g := range c.groups {
-		if g.Package.Universe.Decls[name] == decl {
+		// A formulas group of this package has no Package (Hearsay G78).
+		if g.Package != nil && g.Package.Universe.Decls[name] == decl {
 			return g.Package
 		}
 	}

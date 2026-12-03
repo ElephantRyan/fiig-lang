@@ -366,3 +366,23 @@ func TestARuleMayNotFailWithAPrimitiveF3(t *testing.T) {
 		t.Errorf("the F3 message doesn't name the rule: %+v", diags)
 	}
 }
+
+// TestAnOwnGroupBesideAnImportedGroupsRow is Hearsay's G78: a file imports
+// its own package's formulas group and another package's capability group
+// (not the package), and reads a field of a row the capability returns.
+// Finding the row's package looked through the file's groups, and the own
+// group has no package.
+func TestAnOwnGroupBesideAnImportedGroupsRow(t *testing.T) {
+	store := buildDep(t, "acme.store", nil, nil,
+		"model Row {\n\tuserId: string;\n}",
+		"capability Rows {\n\tgateway all() -> List<Row>\n\t\trequires Socket\n\t{\n\t\treturn [];\n\t}\n}",
+	)
+	app := types.Packages{"acme.store": store}
+	files := parseAll(t, vectorModel, vectorGroup,
+		"use acme.store.Rows;\nuse geo.vector;\n\nactivity userIds() -> List<string> {\n\treturn map(row in Rows.all()): row.userId;\n}")
+	for range 20 {
+		if diags := CheckPackage(files, app, "geo", nil); len(diags) != 0 {
+			t.Fatalf("unexpected diagnostics: %+v", diags)
+		}
+	}
+}
