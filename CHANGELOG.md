@@ -68,3 +68,8 @@ record's key and headers.
 - An app with a cli adapter passed `fiig check` and then failed at
   `fiig serve`; it now fails at check.
 - A float can't be a stream key.
+- A fake's gateway can call its test file's `private` helpers. They passed
+  `fiig check` and then failed in `fiig test` (Hearsay G73).
+- A run reads its own setting saves (ADR 0140 §3): a request that saves a
+  setting and then reads it gets the new value, as `fiig test` already
+  did. A test is now one run, like a request (Hearsay G75).

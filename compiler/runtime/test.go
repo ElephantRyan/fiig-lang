@@ -74,6 +74,8 @@ func (in *Interp) RunTest(ctx context.Context, t *syntax.TestDecl) []TestFailure
 	}
 	ctx = context.WithValue(ctx, testKey{}, run)
 	ctx = withScope(ctx, sc)
+	// A test is one run, as a request is (ADR 0140 §3, Hearsay G75).
+	ctx = in.withRun(ctx)
 	ctx, endOwner := withResourceOwner(ctx)
 	defer endOwner()
 

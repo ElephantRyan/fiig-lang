@@ -4,7 +4,8 @@ Status: Accepted (2026-11-21; the owner approved it, choosing in review that
 settings can be live and that fiig supports both soft settings (live) and hard
 ones (applied on restart), §1a). Implemented 2026-11-21; see Implementation
 notes. Clarified 2026-11-22 (Hearsay G71, owner's choice): a test's fake of a
-setting field is its env source, §1.
+setting field is its env source, §1. Clarified 2026-12-03 (Hearsay G75): a
+run reads its own saves, and a test is one run, §3.
 Date: 2026-11-21
 Related: ADR 0071 (config from the environment; §8 leaves reloading out),
 ADR 0122 (`config ... when`), ADR 0124 (startup checks), ADR 0126 (a gateway
@@ -210,6 +211,12 @@ pitfall). A run that reads no setting costs nothing. The snapshot is kept
 per process and reloaded when a version row changes. A write bumps that
 row, so with several replicas each one sees a change on its next run, with
 no time-to-live and no staleness window.
+
+A run reads its own writes: its `Settings.save` or `clear` updates its
+snapshot, so a request that saves a setting and then describes the settings
+answers with the new value (Hearsay G75). Another run's save still waits
+for the next run. Under `fiig test`, a test is one run, so a test and a
+served request see the same values.
 
 ### 4. Writing: the `Settings` capability
 

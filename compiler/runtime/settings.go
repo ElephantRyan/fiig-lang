@@ -104,8 +104,11 @@ func (s *settingsSnapshot) text(pkg, name string) (string, bool) {
 type runSettingsKey struct{}
 
 // runSettings is the snapshot one run reads (§3), taken at its first read.
+// The run's own saves and clears update it, so a run reads its own writes
+// (Hearsay G75).
 type runSettings struct {
 	once  sync.Once
+	mu    sync.Mutex
 	snap  *settingsSnapshot
 	fault *Fault
 }
@@ -166,7 +169,39 @@ func (in *Interp) snapshot(ctx context.Context) (*settingsSnapshot, *Fault) {
 		return in.currentSettings(ctx)
 	}
 	run.once.Do(func() { run.snap, run.fault = in.currentSettings(ctx) })
+	run.mu.Lock()
+	defer run.mu.Unlock()
 	return run.snap, run.fault
+}
+
+// wrote puts a save (text) or a clear (cleared) into the run's snapshot,
+// once the store has it, so the rest of the run reads it. The snapshot is
+// copied, not changed: the process's cached one is shared with other runs.
+func (in *Interp) wrote(ctx context.Context, pkg, name, text string, cleared bool) {
+	run, _ := ctx.Value(runSettingsKey{}).(*runSettings)
+	if run == nil {
+		return
+	}
+	if _, f := in.snapshot(ctx); f != nil {
+		return
+	}
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	values := make(map[string]map[string]string, len(run.snap.values)+1)
+	for p, names := range run.snap.values {
+		values[p] = names
+	}
+	names := make(map[string]string, len(values[pkg])+1)
+	for k, v := range values[pkg] {
+		names[k] = v
+	}
+	if cleared {
+		delete(names, name)
+	} else {
+		names[name] = text
+	}
+	values[pkg] = names
+	run.snap = &settingsSnapshot{version: run.snap.version, values: values}
 }
 
 // currentSettings is the latest snapshot: the cached one while the store's
@@ -299,6 +334,7 @@ func (p *SettingsProvider) Call(ctx context.Context, method string, args []Value
 		if f := in.Settings.Save(ctx, ref.src.Package, ref.field.Setting, string(text), string(by)); f != nil {
 			return nil, f
 		}
+		in.wrote(ctx, ref.src.Package, ref.field.Setting, string(text), false)
 		return Result{Ok: true, Value: None{}}, nil
 	case "clear":
 		if len(args) != 2 {
@@ -311,6 +347,7 @@ func (p *SettingsProvider) Call(ctx context.Context, method string, args []Value
 		if f := in.Settings.Clear(ctx, ref.src.Package, ref.field.Setting, string(by)); f != nil {
 			return nil, f
 		}
+		in.wrote(ctx, ref.src.Package, ref.field.Setting, "", true)
 		return Result{Ok: true, Value: None{}}, nil
 	case "source":
 		return in.settingSource(ctx, ref, fixed)

@@ -82,15 +82,36 @@ func TestSoftSettingsAreLiveAndHardOnesWaitForARestart(t *testing.T) {
 	}
 }
 
-// §3: a run reads one snapshot, so a save in the middle of it shows from
-// the next run on.
-func TestARunReadsOneSnapshot(t *testing.T) {
-	in := settingsInterp(t, NewMemorySettings(), nil)
-	if got := callShow(t, in, "saveThenShow", map[string]Value{"url": Str("https://a.test")}); got != "- Hearsay 4 | - Hearsay 4" {
-		t.Fatalf("within the run: %s", got)
+// §3: a run reads one snapshot, so another writer's save shows from the
+// next run on; the run's own save shows at once (Hearsay G75).
+func TestARunReadsOneSnapshotAndItsOwnWrites(t *testing.T) {
+	store := NewMemorySettings()
+	in := settingsInterp(t, store, nil)
+	if got := callShow(t, in, "saveThenShow", map[string]Value{"url": Str("https://a.test")}); got != "- Hearsay 4 | https://a.test Hearsay 4" {
+		t.Fatalf("its own save, within the run: %s", got)
 	}
-	if got := callShow(t, in, "show", nil); got != "https://a.test Hearsay 4" {
+	ctx := in.withRun(context.Background())
+	show := func() string {
+		v, f := in.Call(ctx, "show", nil)
+		if f != nil {
+			t.Fatal(f)
+		}
+		return v.String()
+	}
+	if got := show(); got != "https://a.test Hearsay 4" {
+		t.Fatalf("a run's first read: %s", got)
+	}
+	if f := store.Save(context.Background(), "", "abs.url", "https://b.test", "other"); f != nil {
+		t.Fatal(f)
+	}
+	if got := show(); got != "https://a.test Hearsay 4" {
+		t.Fatalf("another writer's save, within the run: %s", got)
+	}
+	if got := callShow(t, in, "show", nil); got != "https://b.test Hearsay 4" {
 		t.Fatalf("the next run: %s", got)
+	}
+	if got := callShow(t, in, "saveThenShow", map[string]Value{"url": Str("https://c.test")}); got != "https://b.test Hearsay 4 | https://c.test Hearsay 4" {
+		t.Fatalf("a save after an earlier read of the run's snapshot: %s", got)
 	}
 }
 
