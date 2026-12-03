@@ -133,7 +133,12 @@ type settingField struct {
 // settingFields is every field of this package's config declarations that
 // reads setting name.
 func (c *checker) settingFields(name string) []settingField {
-	u := c.universe
+	return settingFieldsIn(c.universe, name)
+}
+
+// settingFieldsIn is every field of u's package's config declarations that
+// reads setting name.
+func settingFieldsIn(u *types.Universe, name string) []settingField {
 	for u != nil && u.Parent != nil {
 		u = u.Parent
 	}
@@ -167,9 +172,37 @@ func (c *checker) checkSettingName(op string, arg syntax.Expr) {
 		return
 	}
 	name := plainLiteral(lit)
-	if len(c.settingFields(name)) == 0 {
-		c.report(start, "V1", "Settings.%s names setting %q, which no config field of this package reads; declare one, such as `x: string | None from setting %q` (ADR 0140 §4)", op, name, name)
+	if len(c.settingFields(name)) > 0 {
+		return
 	}
+	// A test may ask the source of a setting a package it imports reads
+	// (Hearsay G72); saving and clearing still go through that package.
+	if op == "source" && c.inTest() {
+		owners := c.importedSettingOwners(name)
+		switch {
+		case len(owners) == 1:
+			return
+		case len(owners) > 1:
+			c.report(start, "V1", "Settings.source names setting %q, which the imported packages %s each read; a test asks about one package's setting (ADR 0140 §4)", name, strings.Join(owners, " and "))
+			return
+		}
+		c.report(start, "V1", "Settings.source names setting %q, which no config field of this package or a package it imports reads (ADR 0140 §4)", name)
+		return
+	}
+	c.report(start, "V1", "Settings.%s names setting %q, which no config field of this package reads; declare one, such as `x: string | None from setting %q` (ADR 0140 §4)", op, name, name)
+}
+
+// importedSettingOwners is the alias of each package this file imports
+// whose config reads setting name, sorted.
+func (c *checker) importedSettingOwners(name string) []string {
+	var owners []string
+	for alias, pkg := range c.imports {
+		if pkg != nil && len(settingFieldsIn(pkg.Universe, name)) > 0 {
+			owners = append(owners, alias)
+		}
+	}
+	sort.Strings(owners)
+	return owners
 }
 
 func plainLiteral(lit *syntax.StringLit) string {

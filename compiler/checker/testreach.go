@@ -304,6 +304,9 @@ func (w *reachWalker) call(e *syntax.CallExpr, sc reachScope, locals map[string]
 			w.r.viaProvider[callee.Field] = true
 			return
 		}
+		if id.Name == types.SettingsName && len(e.Args) > 0 {
+			w.settingConfig(e.Args[0].Value, sc)
+		}
 		if g, pkg := groupIn(sc, id.Name); g != nil {
 			if w.r.ops[g] == nil {
 				w.r.ops[g] = map[string]bool{}
@@ -329,6 +332,27 @@ func (w *reachWalker) call(e *syntax.CallExpr, sc reachScope, locals map[string]
 				w.follow(d, sc)
 			}
 		}
+	}
+}
+
+// settingConfig marks the config that reads the setting a Settings call
+// names as reached: the call reads the field's env source, which a fake of
+// the config stands in for (ADR 0140 §1). A test may name a setting of a
+// package it imports (Hearsay G72).
+func (w *reachWalker) settingConfig(arg syntax.Expr, sc reachScope) {
+	lit, ok := arg.(*syntax.StringLit)
+	if !ok || hasInterpolation(lit) {
+		return
+	}
+	name := plainLiteral(lit)
+	fields := settingFieldsIn(sc.universe, name)
+	for _, p := range sc.imports {
+		if p != nil {
+			fields = append(fields, settingFieldsIn(p.Universe, name)...)
+		}
+	}
+	for _, f := range fields {
+		w.r.configs[f.decl] = true
 	}
 }
 

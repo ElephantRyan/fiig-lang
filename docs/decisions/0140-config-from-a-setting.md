@@ -5,7 +5,8 @@ settings can be live and that fiig supports both soft settings (live) and hard
 ones (applied on restart), §1a). Implemented 2026-11-21; see Implementation
 notes. Clarified 2026-11-22 (Hearsay G71, owner's choice): a test's fake of a
 setting field is its env source, §1. Clarified 2026-12-03 (Hearsay G75): a
-run reads its own saves, and a test is one run, §3.
+run reads its own saves, and a test is one run, §3; a test's
+`Settings.source` may name an imported package's setting, §4 (Hearsay G72).
 Date: 2026-11-21
 Related: ADR 0071 (config from the environment; §8 leaves reloading out),
 ADR 0122 (`config ... when`), ADR 0124 (startup checks), ADR 0126 (a gateway
@@ -235,6 +236,9 @@ gateway saveServiceToken(token: string, by: string) -> Result<None, SettingError
   value comes from).
 - `name` must be a **string literal naming a declared `setting` source** in
   the calling package (V1), so a typo is a check error. This answers cost 2.
+  A test's `source` may also name a setting that exactly one package it
+  imports reads, so a test can tell a deployment's value from a default
+  (Hearsay G72); `save` and `clear` still go through that package.
 - `save` **parses before it stores**, using the field's type. A bad value is
   `Err(SettingError.Invalid(...))` at write time, not a fault on the next
   read.

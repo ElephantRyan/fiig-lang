@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"sort"
 	"sync"
 
 	"fiig-lang/compiler/syntax"
@@ -281,16 +282,36 @@ func (in *Interp) settingField(d *syntax.ConfigDecl, field string) (*settingRef,
 	return ref, ok
 }
 
-// settingNamed is the setting name of the package running ctx.
-func (in *Interp) settingNamed(ctx context.Context, name string) (*settingRef, *Fault) {
-	u := in.scope(ctx).universe
+// settingNamed is the setting name of the package running ctx. A test's
+// Settings.source may also name one a package it imports reads (Hearsay
+// G72), which the checker has made sure is one package.
+func (in *Interp) settingNamed(ctx context.Context, method, name string) (*settingRef, *Fault) {
+	sc := in.scope(ctx)
+	if ref, ok := in.settingRefs[rootOf(sc.universe)][name]; ok {
+		return ref, nil
+	}
+	if method == "source" && testRunOf(ctx) != nil {
+		aliases := make([]string, 0, len(sc.imports))
+		for alias := range sc.imports {
+			aliases = append(aliases, alias)
+		}
+		sort.Strings(aliases)
+		for _, alias := range aliases {
+			if pkg := sc.imports[alias]; pkg != nil {
+				if ref, ok := in.settingRefs[rootOf(pkg.Universe)][name]; ok {
+					return ref, nil
+				}
+			}
+		}
+	}
+	return nil, Faultf("no config field of this package reads setting %q (ADR 0140 §4)", name)
+}
+
+func rootOf(u *types.Universe) *types.Universe {
 	for u != nil && u.Parent != nil {
 		u = u.Parent
 	}
-	if ref, ok := in.settingRefs[u][name]; ok {
-		return ref, nil
-	}
-	return nil, Faultf("no config field of this package reads setting %q (ADR 0140 §4)", name)
+	return u
 }
 
 // SettingsProvider is the Settings capability (ADR 0140 §4).
@@ -308,7 +329,7 @@ func (p *SettingsProvider) Call(ctx context.Context, method string, args []Value
 	if !ok {
 		return nil, Faultf("Settings.%s takes a setting's name as a string", method)
 	}
-	ref, f := in.settingNamed(ctx, string(name))
+	ref, f := in.settingNamed(ctx, method, string(name))
 	if f != nil {
 		return nil, f
 	}

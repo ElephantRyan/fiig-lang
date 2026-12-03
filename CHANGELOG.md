@@ -55,6 +55,9 @@ so a program migrates once per release, and each is listed under
 - **`fiig catalog`** reads the packages built into the toolchain.
 - **`fiig lock`** resolves a program's dependencies and writes its
   lockfile (ADR 0153).
+- **A test can ask where an imported package's setting comes from**:
+  `Settings.source("abs.url")` in a test names a setting a package it
+  imports reads (ADR 0140 §4, Hearsay G72).
 
 ### Bundled packages
 

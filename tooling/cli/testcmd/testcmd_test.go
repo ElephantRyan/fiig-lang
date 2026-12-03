@@ -447,6 +447,75 @@ test anotherPackageSavesAndReads {
 	}
 }
 
+// Hearsay G72: a test asks where a setting an imported package reads gets
+// its value, though its own package reads no setting.
+func TestATestAsksTheSourceOfAnImportedSetting(t *testing.T) {
+	files := map[string]string{
+		"fiig.pkg.json": `{"path": "probe", "kind": "application", "version": "0.1.0", "capabilities": ["Settings"]}`,
+		"src/cfg/Abs.fiig": `wire Abs {
+    url: string | None from setting "abs.url" ?? env "ABS_URL";
+    mode: string from setting "abs.mode" = "local";
+}
+`,
+		"src/cfg/SaveUrl.fiig": `activity saveUrl(url: string) -> Result<None, SettingError> {
+    return saveUrlSetting(url);
+}
+`,
+		"src/cfg/SaveUrlSetting.fiig": `gateway saveUrlSetting(url: string) -> Result<None, SettingError>
+    requires Settings
+{
+    return Settings.save("abs.url", url, by: "t");
+}
+`,
+		"src/admin/Change.fiig": `use probe.cfg;
+
+activity change(url: string) -> Result<None, SettingError> {
+    return cfg.saveUrl(url);
+}
+`,
+		"test/admin/Change.fiig": `use probe.cfg;
+
+test sourcesOfAnotherPackagesSettings {
+    expect Settings.source("abs.url") == SettingSource.Unset;
+    expect Settings.source("abs.mode") == SettingSource.Default;
+    expect change("https://abs.test") is Ok(_);
+    expect Settings.source("abs.url") == SettingSource.Saved;
+}
+
+test aDeploymentValue {
+    fake cfg.Abs { url: "https://env.test"; }
+    expect Settings.source("abs.url") == SettingSource.Deployment;
+}
+`,
+	}
+	if code, results := runJSON(t, writePackage(t, files)); code != 0 || len(results) != 2 {
+		t.Fatalf("a test asking about an imported setting: %d %+v", code, results)
+	}
+	files["test/admin/Change.fiig"] = `use probe.cfg;
+
+test typo {
+    expect Settings.source("abs.ulr") == SettingSource.Unset;
+}
+`
+	if code, _ := runJSON(t, writePackage(t, files)); code != 2 {
+		t.Fatalf("a setting no package reads: want exit 2 (doesn't check), got %d", code)
+	}
+	files["src/other/OtherAbs.fiig"] = `wire OtherAbs {
+    url: string | None from setting "abs.url";
+}
+`
+	files["test/admin/Change.fiig"] = `use probe.cfg;
+use probe.other;
+
+test twoOwners {
+    expect Settings.source("abs.url") == SettingSource.Unset;
+}
+`
+	if code, _ := runJSON(t, writePackage(t, files)); code != 2 {
+		t.Fatalf("a setting two imported packages read: want exit 2 (doesn't check), got %d", code)
+	}
+}
+
 // Hearsay G71: a fake of a setting field stands in for its env source (ADR
 // 0140 §1), so the declared order decides: an admin saves over the
 // deployment's value and clears back to it, an env-first field refuses the
