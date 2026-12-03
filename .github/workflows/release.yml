@@ -1,8 +1,10 @@
 # A version tag (v0.1.0-alpha.1) builds the release: tests, the archives
-# for every platform with SHA256SUMS (tooling/release), a GitHub release
-# marked as a pre-release with the IntelliJ plugin's zip (ADR 0090 §7),
-# and the fiig image for linux/amd64 and
-# linux/arm64 at ghcr.io/<owner>/fiig:<tag>.
+# for every platform with SHA256SUMS (tooling/release), an SPDX SBOM, a
+# GitHub release marked as a pre-release with the IntelliJ plugin's zip
+# (ADR 0090 §7) and the tag's CHANGELOG.md section as its notes, and the
+# fiig image for linux/amd64 and linux/arm64 at ghcr.io/<owner>/fiig:<tag>.
+# The archives and the image carry signed build provenance, which
+# `gh attestation verify <file> --repo <owner>/fiig-lang` checks.
 name: release
 
 on:
@@ -12,6 +14,8 @@ on:
 permissions:
   contents: write
   packages: write
+  id-token: write
+  attestations: write
 
 jobs:
   release:
@@ -25,6 +29,8 @@ jobs:
       - run: go test ./...
       - run: go test ./...
         working-directory: libraries/sql
+      - run: go test ./...
+        working-directory: cmd/fiig
 
       - name: Build archives
         run: go run ./tooling/release -version "${GITHUB_REF_NAME}" -out dist
@@ -40,10 +46,35 @@ jobs:
           ./gradlew buildPlugin -PpluginVersion="${GITHUB_REF_NAME#v}" --console=plain
           cp build/distributions/fiig-intellij-*.zip "../../dist/fiig-intellij-${GITHUB_REF_NAME}.zip"
 
+      - name: SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: spdx-json
+          output-file: dist/fiig-${{ github.ref_name }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Attest the archives' provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*
+
+      - name: Release notes
+        run: |
+          awk -v tag="${GITHUB_REF_NAME}" '
+            index($0, "## " tag) == 1 && (length($0) == length("## " tag) || substr($0, length("## " tag) + 1, 1) == " ") { on = 1; next }
+            on && /^## / { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "Alpha toolchain. Start with docs/getting-started.md; see docs/known-limitations.md." > notes.md
+          fi
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" dist/* --prerelease --title "fiig ${GITHUB_REF_NAME}" --notes "Alpha toolchain. Start with docs/getting-started.md; see docs/known-limitations.md."
+        run: gh release create "${GITHUB_REF_NAME}" dist/* --prerelease --title "fiig ${GITHUB_REF_NAME}" --notes-file notes.md
 
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
@@ -54,9 +85,19 @@ jobs:
       - name: Image name
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fiig" >> "$GITHUB_ENV"
       - uses: docker/build-push-action@v6
+        id: image
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           build-args: VERSION=${{ github.ref_name }}
           push: true
           tags: ${{ env.IMAGE }}:${{ github.ref_name }}
+          sbom: true
+          provenance: mode=max
+
+      - name: Attest the image's provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
