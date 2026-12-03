@@ -7,6 +7,16 @@ fiig is alpha: a release may break programs. Breaking changes are batched,
 so a program migrates once per release, and each is listed under
 **Breaking** with what to change. `fiig fmt -w` makes the changes it can.
 
+## v0.1.0-alpha.4.2.1 (2026-12-03)
+
+### Fixed
+
+- **`fiig check` no longer panics** when a file imports its own package's
+  formulas group and another package's capability group, and reads a field
+  of a row that capability returns. The checker looked for the row's
+  package among the file's groups, and an own-package group has none.
+  (Hearsay G78)
+
 ## v0.1.0-alpha.4.2 (2026-12-03)
 
 ### Breaking
