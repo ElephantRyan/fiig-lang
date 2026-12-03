@@ -17,7 +17,8 @@ import (
 //     adapter, written with more than `alias.adapter`), or a block or an
 //     application that serves nothing.
 //   - O2: an adapter of the application's own packages that no serve block
-//     names, so nothing runs it.
+//     names, so nothing runs it. A cli adapter is no process's, and naming
+//     one in a serve block is O1.
 //   - O3: an application in a library, or a second one in a module.
 //   - O4: a role declared twice, an adapter named twice in a block, or an
 //     unnamed block beside others.
@@ -112,16 +113,21 @@ func (c *checker) adapterNamed(r *syntax.AdapterRef, decl syntax.Decl, where str
 	if len(r.Path) == 1 {
 		c.ref(r.Start, r.Path[0], decl, "")
 	}
+	if ad := decl.(*syntax.AdapterDecl); ad.Kind == syntax.AdapterCLI {
+		c.report(r.Start, "O1", "%s is a cli adapter, which no process serves: fiig can't run one yet, so run the workflow a command names with `fiig run` (docs/known-limitations.md)", r.Path[len(r.Path)-1])
+		return nil
+	}
 	return decl
 }
 
 // checkEveryAdapterIsServed is O2: an adapter in this package or the module's
-// others that no serve block names is run by nothing.
+// others that no serve block names is run by nothing. A cli adapter is left
+// out, since a serve block can't name one.
 func (c *checker) checkEveryAdapterIsServed(d *syntax.ApplicationDecl, served map[syntax.Decl]bool) {
 	type own struct{ name, pkg string }
 	var missing []own
 	for _, decl := range c.universe.Decls {
-		if ad, ok := decl.(*syntax.AdapterDecl); ok && !served[decl] {
+		if ad, ok := decl.(*syntax.AdapterDecl); ok && ad.Kind != syntax.AdapterCLI && !served[decl] {
 			missing = append(missing, own{ad.Name, "this package"})
 		}
 	}
@@ -130,7 +136,7 @@ func (c *checker) checkEveryAdapterIsServed(d *syntax.ApplicationDecl, served ma
 			continue
 		}
 		for _, decl := range pkg.Universe.Decls {
-			if ad, ok := decl.(*syntax.AdapterDecl); ok && !served[decl] {
+			if ad, ok := decl.(*syntax.AdapterDecl); ok && ad.Kind != syntax.AdapterCLI && !served[decl] {
 				missing = append(missing, own{ad.Name, path})
 			}
 		}

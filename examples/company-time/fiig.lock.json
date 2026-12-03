@@ -5,7 +5,7 @@
       "path": "standard.time",
       "version": "1.0.0",
       "hash": "sha256:c4d214b85ee29868e4495ba550cf471e906ff3eddbf3708f3c6b68d6aa63b83c",
-      "source": "examples/standard-time"
+      "source": "../standard-time"
     }
   ]
 }

@@ -117,3 +117,24 @@ func TestAnApplicationNamingNoAdapterIsRefused(t *testing.T) {
 		t.Fatal("an application naming an adapter that isn't there was served")
 	}
 }
+
+// A cli adapter checks, but nothing runs one yet. An application doesn't
+// name it (O1 if it does), and serve refuses one named on the command line
+// rather than calling it an http adapter.
+func TestServeRefusesACliAdapterByName(t *testing.T) {
+	files := appWithApplication(oneProcess)
+	files["app/tool.fiig"] = "adapter cli tool {\n    command \"hello\" -> hello();\n}\n"
+	root := t.TempDir()
+	writeTree(t, root, files)
+	env, _ := runprogram.NewEnvironment("")
+	t.Setenv("STORAGE_READY", "true")
+	_, _, _, caps, err := load(filepath.Join(root, "app"), nil, "", nil, nil, nil, adapter.DefaultLimits(), env, nil, migrate.Apply)
+	if err != nil {
+		t.Fatalf("an application beside a cli adapter it doesn't name: %v", err)
+	}
+	caps.Close()
+	_, _, _, _, err = load(filepath.Join(root, "app"), []string{"tool"}, "", nil, nil, nil, adapter.DefaultLimits(), env, nil, migrate.Apply)
+	if err == nil || !strings.Contains(err.Error(), "cli adapter, which fiig can't run yet") {
+		t.Fatalf("err = %v, want the cli adapter refused by name", err)
+	}
+}

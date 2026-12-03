@@ -5,13 +5,13 @@
       "path": "company.time",
       "version": "3.0.0",
       "hash": "sha256:417c111f48fc6378164cdb777f14fc05cfbd4cffea6c4a8ba5057f927b758b02",
-      "source": "examples/company-time"
+      "source": "../company-time"
     },
     {
       "path": "standard.time",
       "version": "1.0.0",
       "hash": "sha256:c4d214b85ee29868e4495ba550cf471e906ff3eddbf3708f3c6b68d6aa63b83c",
-      "source": "examples/standard-time"
+      "source": "../standard-time"
     }
   ]
 }

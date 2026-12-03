@@ -600,7 +600,9 @@ conversion loggedIn(session: Session) -> HttpResponse<Account> {
 ```
 
 ```fiig
-// CLI. Same placeholder notation, `exit N` instead of a status code.  [built]
+// CLI. Same placeholder notation, `exit N` instead of a status code.
+// [checked, not run: nothing reads a command line into it yet; see
+// docs/known-limitations.md]
 adapter cli customerCli {
     command "customer get {id}" -> readCustomer(id: string);
 }

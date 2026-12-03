@@ -264,6 +264,10 @@ func load(root string, names []string, capsPath string, workspaces []string, fac
 			streamed = append(streamed, s)
 		case syntax.AdapterSchedule:
 			scheduled = append(scheduled, s)
+		case syntax.AdapterCLI:
+			// A cli adapter parses and checks, but no command reads a
+			// command line into it yet (docs/known-limitations.md).
+			return nil, nil, nil, nil, fmt.Errorf("adapter %q is a cli adapter, which fiig can't run yet; run the workflow a command names with `fiig run`", s.Name())
 		default:
 			httpServed = append(httpServed, s)
 		}

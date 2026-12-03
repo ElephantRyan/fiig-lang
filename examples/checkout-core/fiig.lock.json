@@ -5,7 +5,7 @@
       "path": "acme.payments",
       "version": "1.0.0",
       "hash": "sha256:22c02d1fc48c554d610cf12657eca193aa95ef483963439e9b4a9322cc8b1905",
-      "source": "examples/acme-payments"
+      "source": "../acme-payments"
     }
   ]
 }

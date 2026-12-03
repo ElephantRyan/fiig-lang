@@ -5,7 +5,7 @@
       "path": "acme.http",
       "version": "1.0.0",
       "hash": "sha256:4aea6b77b048e0292ba65ba8d507bcdd3f84f52231ad93531f0a6cd2d6864caf",
-      "source": "examples/acme-http",
+      "source": "../acme-http",
       "capabilities": [
         "Socket"
       ]
@@ -14,7 +14,7 @@
       "path": "acme.payments",
       "version": "1.0.0",
       "hash": "sha256:22c02d1fc48c554d610cf12657eca193aa95ef483963439e9b4a9322cc8b1905",
-      "source": "examples/acme-payments"
+      "source": "../acme-payments"
     }
   ]
 }

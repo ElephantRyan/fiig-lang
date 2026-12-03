@@ -228,8 +228,8 @@ A `Secret` is a config value that must never be shown.
 
 | # | Bug class | Status |
 |---|---|---|
-| O1 | A name in a `serve` block that is no adapter: its package isn't imported, the package has no such adapter, it names a workflow or a model, or it is written with more than `alias.adapter`; or a serve block or an application that serves nothing | `compiler/checker`'s `TestApplicationMistakes` |
-| O2 | An adapter of the application's own packages that no `serve` block names, so nothing runs it | `TestApplicationMistakes` |
+| O1 | A name in a `serve` block that is no adapter: its package isn't imported, the package has no such adapter, it names a workflow or a model, it names a cli adapter (which no process serves yet), or it is written with more than `alias.adapter`; or a serve block or an application that serves nothing | `compiler/checker`'s `TestApplicationMistakes` |
+| O2 | An adapter of the application's own packages that no `serve` block names, so nothing runs it (a cli adapter excepted: a serve block can't name one) | `TestApplicationMistakes` |
 | O3 | An application in a library, which doesn't run, or a second application in one module | `compiler/loader`'s `TestTheApplicationDeclarationIsTheTopLevelsOnlyException` |
 | O4 | A role declared twice, an adapter named twice in one block, or a block with no role beside others | `TestApplicationMistakes` |
 

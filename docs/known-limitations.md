@@ -196,6 +196,10 @@ doesn't have to discover them.
   element again by its id but settles nothing, and a Kafka record replays
   as attempt 1, since only a group member counts its retries. The batch and the wait are set for the whole process
   (`STREAM_BATCH_SIZE`, `STREAM_WAIT_MS`), not per route.
+- **A cli adapter checks but doesn't run**: no command reads a command
+  line into one. An application's `serve` block can't name one (O1), and
+  `fiig serve` refuses one named on its command line. `fiig run <dir>
+  <workflow>` runs the workflow a command names.
 - **fiig code can't write a log line** (ADR 0150 open question 1). The
   runtime logs requests, faults and failed gateway calls, as text or as JSON
   lines (`-log-format json`). fiig exports no spans or metrics

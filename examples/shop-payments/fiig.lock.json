@@ -5,7 +5,7 @@
       "path": "shop.kernel",
       "version": "1.0.0",
       "hash": "sha256:8c976ff5221e9318c2a82b98f6247f03c1ae74f718094e4da8fd1d5256ec4f47",
-      "source": "examples/shop-kernel"
+      "source": "../shop-kernel"
     }
   ]
 }

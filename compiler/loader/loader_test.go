@@ -402,3 +402,41 @@ func TestAnInvalidManifestIsWanted(t *testing.T) {
 		t.Errorf("Load = %v, want the manifest's problem", errs)
 	}
 }
+
+// TestLockfileSourceIsRelativeToRoot: a dependency's Source is recorded
+// relative to the root package, so the same build writes the same lockfile
+// whether the root and workspace are named from the parent directory, from
+// inside the workspace, or absolutely (EA-01).
+func TestLockfileSourceIsRelativeToRoot(t *testing.T) {
+	ws := t.TempDir()
+	writePkg(t, ws, "leaf", "leaf", "library", "1.0.0", nil, nil, "model Marker { n: int; }")
+	app := writePkg(t, ws, "app", "app", "application", "1.0.0", map[string]string{"leaf": "1.0.0"}, nil, "model AppMarker { n: int; }")
+
+	sources := func(root string, workspace string) string {
+		t.Helper()
+		loaded, errs := Load(root, []string{workspace})
+		if len(errs) != 0 {
+			t.Fatalf("Load(%q, %q): %v", root, workspace, errs)
+		}
+		if len(loaded.Lockfile.Dependencies) != 1 {
+			t.Fatalf("want 1 lockfile entry, got %+v", loaded.Lockfile.Dependencies)
+		}
+		return loaded.Lockfile.Dependencies[0].Source
+	}
+
+	absolute := sources(app, ws)
+	if absolute != "../leaf" {
+		t.Fatalf("Source = %q, want ../leaf", absolute)
+	}
+	t.Chdir(filepath.Dir(ws))
+	if got := sources(filepath.Join(filepath.Base(ws), "app"), filepath.Base(ws)); got != absolute {
+		t.Fatalf("from the parent directory Source = %q, want %q", got, absolute)
+	}
+	t.Chdir(ws)
+	if got := sources("app", "."); got != absolute {
+		t.Fatalf("from inside the workspace Source = %q, want %q", got, absolute)
+	}
+	if got := SourceDir(app, absolute); got != filepath.Join(ws, "leaf") {
+		t.Fatalf("SourceDir = %q, want %q", got, filepath.Join(ws, "leaf"))
+	}
+}

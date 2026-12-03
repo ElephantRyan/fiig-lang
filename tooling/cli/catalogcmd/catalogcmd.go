@@ -127,9 +127,11 @@ func loadCatalog(root string, workspaces []string) []*registry.Card {
 	for _, e := range loaded.Lockfile.Dependencies {
 		source := registry.MergeSource{Path: e.Path, Version: e.Version, Root: e.Source}
 		// A package fiig ships has no directory; its files are the
-		// toolchain's (ADR 0074).
+		// toolchain's (ADR 0074). Any other source is relative to root.
 		if fsys, ok := loader.BuiltinFS(e.Source); ok {
 			source.FS = fsys
+		} else {
+			source.Root = loader.SourceDir(root, e.Source)
 		}
 		sources = append(sources, source)
 	}

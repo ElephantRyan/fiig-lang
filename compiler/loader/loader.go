@@ -174,6 +174,7 @@ func load(root string, workspaceRoots []string, lenient bool) (*Loaded, []error)
 
 	entryList := make([]lockfile.Entry, 0, len(l.entries))
 	for _, e := range l.entries {
+		e.Source = sourceFrom(root, e.Source)
 		entryList = append(entryList, e)
 	}
 	sort.Slice(entryList, func(i, j int) bool { return entryList[i].Path < entryList[j].Path })
@@ -631,6 +632,36 @@ func (l *loaderState) build(key reqKey) (*types.Package, []error) {
 		Origin:       inst.manifest.Origin,
 	}
 	return pkg, nil
+}
+
+// sourceFrom is a dependency's directory as its lockfile entry records it:
+// relative to the root package, so the same build writes the same file from
+// any working directory, and a reader (catalog, the LSP) finds the directory
+// by joining it to the root. A directory with no relative path from the root
+// (another drive on Windows) stays absolute; a builtin is left alone.
+func sourceFrom(root, dir string) string {
+	if strings.HasPrefix(dir, "builtin:") {
+		return dir
+	}
+	absRoot, err1 := filepath.Abs(root)
+	absDir, err2 := filepath.Abs(filepath.FromSlash(dir))
+	if err1 != nil || err2 != nil {
+		return filepath.ToSlash(dir)
+	}
+	rel, err := filepath.Rel(absRoot, absDir)
+	if err != nil {
+		return filepath.ToSlash(absDir)
+	}
+	return filepath.ToSlash(rel)
+}
+
+// SourceDir is a lockfile entry's Source as a directory on disk, for a
+// root package at root (the inverse of sourceFrom).
+func SourceDir(root, source string) string {
+	if filepath.IsAbs(filepath.FromSlash(source)) {
+		return filepath.FromSlash(source)
+	}
+	return filepath.Join(root, filepath.FromSlash(source))
 }
 
 // parsePackageDir parses every .fiig file in fsys, recursively, and

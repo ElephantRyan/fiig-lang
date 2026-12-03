@@ -14,7 +14,7 @@
       "path": "examples.sqlrelay",
       "version": "1.0.0",
       "hash": "sha256:82351b76917f69ccafd5b45be464ea708db75750bad65fc700b4741fcfc625b6",
-      "source": "examples/sql-relay",
+      "source": "../sql-relay",
       "capabilities": [
         "Socket"
       ]

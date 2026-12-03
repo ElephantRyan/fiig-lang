@@ -15,6 +15,8 @@ func checkApplication(t *testing.T, src string) []Diagnostic {
 		"workflow hello() -> string {\n    return \"hi\";\n}",
 		"adapter http ratingsApi {\n    GET \"/hello\" -> hello()\n        produces \"application/json\";\n}",
 		"adapter http adminApi {\n    GET \"/admin\" -> hello()\n        produces \"application/json\";\n}",
+		// No process serves a cli adapter, so O2 doesn't ask for it.
+		"adapter cli ratingsCli {\n    command \"hello\" -> hello();\n}",
 	)
 	sync := buildDep(t, "t.app.sync", nil, nil,
 		"workflow tick() -> string {\n    return \"tick\";\n}",
@@ -60,6 +62,7 @@ func TestApplicationMistakes(t *testing.T) {
 		{"an empty block", "    serve web {\n    }", "O1", "names no adapter"},
 		{"a role twice", "    serve web {\n        ratings.ratingsApi;\n        ratings.adminApi\n    }\n    serve web {\n        sync.syncStartup;\n    }", "O4", `two serve blocks for role "web"`},
 		{"an adapter twice", "    serve {\n        ratings.ratingsApi;\n        ratings.ratingsApi\n        ratings.adminApi;\n        sync.syncStartup\n    }", "O4", "is named twice in this serve block"},
+		{"a cli adapter served", "    serve {\n        ratings.ratingsCli;\n        ratings.ratingsApi;\n        ratings.adminApi;\n        sync.syncStartup;\n    }", "O1", "ratingsCli is a cli adapter, which no process serves"},
 		{"a block with no role beside another", "    serve {\n        ratings.ratingsApi;\n        ratings.adminApi\n    }\n    serve worker {\n        sync.syncStartup;\n    }", "O4", "mixes a serve block with no role and others"},
 	}
 	for _, c := range cases {
