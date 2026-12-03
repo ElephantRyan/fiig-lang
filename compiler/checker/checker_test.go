@@ -349,6 +349,33 @@ func TestUnhandledResultInNonProducingMatchArmIsF1(t *testing.T) {
 	}
 }
 
+// A Result bound to a name that nothing reads drops its error as surely as
+// a bare statement does (the gap found 2026-10-27; enterprise audit EA-08).
+// A read anywhere later in the block counts, nested or interpolated.
+func TestAResultBoundToANameNothingReadsIsF1(t *testing.T) {
+	cases := []struct {
+		name, body string
+		want       int
+	}{
+		{"never read", "r = risky(x);\n\treturn 0;", 1},
+		{"typed, never read", "r: Result<int, MyError> = risky(x);\n\treturn 0;", 1},
+		{"in a nested block", "if (x > 0) {\n\t\tr = risky(x);\n\t}\n\treturn 0;", 1},
+		{"matched", "r = risky(x);\n\treturn match (r) {\n\t\tOk(v) -> v,\n\t\tErr(_) -> 0\n\t};", 0},
+		{"propagated later", "r = risky(x);\n\tv = r?;\n\treturn v;", 0},
+		{"read in a nested block", "r = risky(x);\n\tif (x > 0) {\n\t\treturn match (r) {\n\t\t\tOk(v) -> v,\n\t\t\tErr(_) -> 0\n\t\t};\n\t}\n\treturn 0;", 0},
+		{"unwrapped where it is bound", "v = risky(x)?;\n\treturn 0;", 0},
+	}
+	enumDecl := mustParse(t, "enum MyError {\n\tBad\n}")
+	risky := mustParse(t, "rule risky(x: int) -> Result<int, MyError> {\n\treturn Ok(x);\n}")
+	for _, c := range cases {
+		activity := mustParse(t, "activity useRisky(x: int) -> Result<int, MyError> {\n\t"+strings.Replace(c.body, "return 0;", "return Ok(0);", -1)+"\n}")
+		diags := Check([]*syntax.File{enumDecl, risky, activity}, nil)
+		if got := rules(diags)["F1"]; got != c.want {
+			t.Errorf("%s: got %d F1, want %d (all: %+v)", c.name, got, c.want, diags)
+		}
+	}
+}
+
 // parsePackageFiles parses every .fiig file under dir, recursively — a
 // test-local stand-in for the directory-walking a real package loader
 // will eventually do (ADR 0032's consequences list this as not yet

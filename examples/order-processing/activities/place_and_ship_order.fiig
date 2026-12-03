@@ -10,11 +10,18 @@ activity placeAndShipOrder(orderId: string, customerId: string, total: int)
         Ok(_) -> Ok(order),
         Err(_) -> {
             // Best-effort compensation: its own outcome doesn't change the
-            // error already being returned below (F1 requires every Result
-            // to be propagated or matched, so it's bound rather than
-            // dropped as a bare statement).
-            refunded = refundPayment(order.paymentReference);
-            released = releaseInventory(order.id);
+            // error already being returned below. F1 requires every Result
+            // to be propagated or matched, so each match says so.
+            match (refundPayment(order.paymentReference)) {
+                Ok(_) -> None,
+                Err(_) -> None
+            }
+
+            match (releaseInventory(order.id)) {
+                Ok(_) -> None,
+                Err(_) -> None
+            }
+
             return Err(OrderError.ShippingUnavailable(order.id));
         }
     }

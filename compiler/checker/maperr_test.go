@@ -59,7 +59,7 @@ func TestMapErrMisuse(t *testing.T) {
 		{`gateway readUser(body: bytes) -> Result<User, ApiError>
     requires Database
 {
-    unread = mapErr(e in json.decode(body)): ApiError.Unreadable(failure: e);
+    unread = mapErr(e in json.decode(body)): ApiError.Unreadable(failure: e)?;
     return Err(ApiError.Refused(reason: "x"));
 }`, "A12", "json.decode has no type to decode into"},
 	}

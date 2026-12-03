@@ -192,12 +192,37 @@ func (c *checker) checkJump(keyword, label string, at lexer.Pos) {
 // implicit-return positions anywhere in the corpus.
 func (c *checker) checkBlock(b *syntax.Block, declReturn types.Type, env map[string]types.Type, producing bool) {
 	for i, s := range b.Stmts {
+		binding, newLocal := s.(*syntax.Binding)
+		if newLocal {
+			_, bound := env[binding.Name]
+			newLocal = !bound
+		}
 		if i == len(b.Stmts)-1 && producing {
 			c.checkProducingStmt(s, declReturn, env)
 		} else {
 			c.checkStmt(s, declReturn, env)
 		}
+		if newLocal && isResult(env[binding.Name]) && !readsName(b.Stmts[i+1:], binding.Name) {
+			c.report(binding.Start, "F1", "%s holds a Result that nothing reads, so its error is dropped; use `?` to propagate it, or `match` on %s to handle it", binding.Name, binding.Name)
+		}
 	}
+}
+
+// readsName reports whether any of stmts, or anything nested in them, reads
+// the local name: F1 for a Result bound to a name that is never used.
+func readsName(stmts []syntax.Stmt, name string) bool {
+	found := false
+	for _, s := range stmts {
+		syntax.Inspect(s, func(n any) {
+			if id, ok := n.(*syntax.Ident); ok && id.Name == name {
+				found = true
+			}
+		})
+		if found {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *checker) checkStmt(s syntax.Stmt, declReturn types.Type, env map[string]types.Type) {

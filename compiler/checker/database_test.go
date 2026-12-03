@@ -173,6 +173,14 @@ func TestDatabaseConflictsOptInByContext(t *testing.T) {
     }`),
 		gatewayWith(`    claimed: Result<string | None, DatabaseConflict> = Database.queryOne("INSERT INTO t VALUES (?) RETURNING id", id);
     rows: Result<List<Shipment>, DatabaseConflict> = Database.queryMany("SELECT id, weight, note, state, fragile, label FROM shipments");
+    match (claimed) {
+        Ok(_) -> None,
+        Err(_) -> None
+    }
+    match (rows) {
+        Ok(_) -> None,
+        Err(_) -> None
+    }
     return 0;`),
 	}
 	for _, src := range clean {
@@ -189,8 +197,16 @@ func TestDatabaseConflictsOptInByContext(t *testing.T) {
 		t.Error("the returned call wasn't recorded as handling conflicts")
 	}
 	wantDiag(t, checkSrc(t, gatewayWith(`    n: Result<string, DatabaseConflict> = Database.execute("DELETE FROM t");
+    match (n) {
+        Ok(_) -> None,
+        Err(_) -> None
+    }
     return 0;`)), "A1", "expected Result<string, DatabaseConflict>")
 	wantDiag(t, checkSrc(t, gatewayWith(`    row: Result<Shipment, DatabaseConflict> = Database.queryOne("SELECT id FROM t");
+    match (row) {
+        Ok(_) -> None,
+        Err(_) -> None
+    }
     return 0;`), shipmentModel, shipStateEnum), "A1", "read it as `Shipment | None`")
 }
 
