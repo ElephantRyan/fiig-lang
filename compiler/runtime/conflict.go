@@ -77,6 +77,14 @@ var savepointSeq atomic.Int64
 // the call runs between a savepoint and its release, rolled back to on a
 // conflict, so the transaction stays usable (§3).
 func (in *Interp) evalHandlingConflicts(ctx context.Context, e *syntax.CallExpr, fa *syntax.FieldAccess, env *Env) (Value, bool, *Fault) {
+	return in.handlingConflictsWith(ctx, e, fa, env, func(i int) (Value, bool, *Fault) {
+		return in.evalExpr(ctx, e.Args[i].Value, env)
+	})
+}
+
+// handlingConflictsWith is evalHandlingConflicts with each argument
+// evaluated by eval (ADR 0154 tier 1).
+func (in *Interp) handlingConflictsWith(ctx context.Context, e *syntax.CallExpr, fa *syntax.FieldAccess, env *Env, eval argEval) (Value, bool, *Fault) {
 	tx, inTx := lookupActiveTx(ctx, types.DatabaseName)
 	savepoint := ""
 	if inTx {
@@ -85,7 +93,7 @@ func (in *Interp) evalHandlingConflicts(ctx context.Context, e *syntax.CallExpr,
 			return nil, false, f
 		}
 	}
-	v, earlyReturn, f := in.evalQualifiedCall(ctx, fa, e.Args, env)
+	v, earlyReturn, f := in.evalQualifiedCallWith(ctx, fa, e.Args, env, eval)
 	if f == nil && !earlyReturn {
 		if into, typed := e.DecodeInto.(types.Type); typed {
 			v, f = in.readQuery(fa.Field, v, into)

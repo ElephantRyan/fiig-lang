@@ -135,7 +135,17 @@ func (in *Interp) RunTest(ctx context.Context, t *syntax.TestDecl) []TestFailure
 		in.Capabilities.Register("Random", NewSeededRandomProvider(seed))
 	}
 
-	val, returned, fault := in.evalBlock(ctx, t.Body, NewEnv(), false)
+	var val Value
+	var returned bool
+	var fault *Fault
+	if in.walkOnly {
+		val, returned, fault = in.evalBlock(ctx, t.Body, NewEnv(), false)
+	} else {
+		body := in.compiledTestBody(t.Body)
+		env := NewEnv()
+		env.slots, env.names = make([]binding, body.size), body.names
+		val, returned, fault = body.block.run(in, ctx, env)
+	}
 	run.mu.Lock()
 	stopped := run.stopped
 	run.mu.Unlock()

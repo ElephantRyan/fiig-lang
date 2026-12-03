@@ -88,7 +88,15 @@ func (in *Interp) evalIdentCall(ctx context.Context, e *syntax.CallExpr, ident *
 // evalHttpResponse builds the prelude's HttpResponse<B> (ADR 0069 §3): a
 // record whose left-out fields are None.
 func (in *Interp) evalHttpResponse(ctx context.Context, e *syntax.CallExpr, env *Env) (Value, bool, *Fault) {
-	supplied, early, earlyReturn, fault := in.evalArgs(ctx, env, e.Args, types.HttpResponseFieldNames)
+	return httpResponseWith(e, func(i int) (Value, bool, *Fault) {
+		return in.evalExpr(ctx, e.Args[i].Value, env)
+	})
+}
+
+// httpResponseWith is evalHttpResponse with each argument evaluated by
+// eval (ADR 0154 tier 1).
+func httpResponseWith(e *syntax.CallExpr, eval argEval) (Value, bool, *Fault) {
+	supplied, early, earlyReturn, fault := argsSupplied(e.Args, types.HttpResponseFieldNames, eval)
 	if fault != nil || earlyReturn {
 		return early, earlyReturn, fault
 	}

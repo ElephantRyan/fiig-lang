@@ -400,6 +400,17 @@ No workload exercises these, and none of the existing ones changed
 against 6b2a700. What changes is that a transaction's block, which a
 real program's writes run in, no longer runs in the tree walk.
 
-Still falling back: `expect`, `HttpResponse(...)`, a Database query the
-checker typed, a `conflicts` call, and a test's `calls(...)`. None runs
-a body.
+### Tier 1, step 2, last part: the remaining calls, and tests
+
+`HttpResponse(...)`, a Database query the checker typed (ADR 0082 §5) and
+a call that handles conflicts (ADR 0087) take their arguments compiled,
+through the same `...With` forms. A `test` block's body runs compiled
+too, so `fiig test` runs a project's tests at the speed its code runs.
+
+Still handed to the tree walk: `expect` (its condition, in tests),
+a test's `calls(...)`, and the expressions evaluated outside any body:
+an adapter's response mapping and principal binder, and a setting's
+default and condition. Each is one expression, evaluated once per
+request or once at startup, not a body run in a loop. Retiring the tree
+walk from running code (step 3) means compiling these too, and is left
+until a workload shows it matters.

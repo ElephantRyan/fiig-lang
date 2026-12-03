@@ -414,6 +414,9 @@ func TestCompiledBodiesMatchTheTreeWalk(t *testing.T) {
     }
     return out;
 }`}, "f", map[string]Value{"xs": List{Elems: []Value{Int(1), Int(2), Int(3), Int(4), Int(5), Int(6), Int(7)}}, "base": Int(1)}},
+		{"HttpResponse", []string{`rule f(n: int) -> List<HttpResponse<string>> {
+    return [HttpResponse(status: 200 + n, body: "n ${n}"), HttpResponse(201)];
+}`}, "f", map[string]Value{"n": Int(4)}},
 		// ADR 0154 tier 1: nodes compiled since ADR 0115.
 		{"unary minus", []string{`rule f(a: int, x: float) -> List<string> {
     return ["${-a}", "${-(a + 1)}", "${-x}", "${-(-a)}"];

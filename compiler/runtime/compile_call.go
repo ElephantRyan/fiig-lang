@@ -50,7 +50,11 @@ func compileCall(e *syntax.CallExpr, r *resolver) cexpr {
 				}
 				return appendValues(e, vals)
 			}
-		case types.HttpResponseName, "calls":
+		case types.HttpResponseName:
+			return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+				return httpResponseWith(e, func(i int) (Value, bool, *Fault) { return args[i](in, ctx, env) })
+			}
+		case "calls":
 			return nil
 		}
 		return compileDeclCall(e, callee.Name, args, fallback)
@@ -66,7 +70,24 @@ func compileCall(e *syntax.CallExpr, r *resolver) cexpr {
 				return in.callJsonWith(e, member, func(i int) (Value, bool, *Fault) { return args[i](in, ctx, env) })
 			}
 		}
-		if e.HandlesConflicts || e.DecodeInto != nil {
+		if e.HandlesConflicts {
+			return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+				return in.handlingConflictsWith(ctx, e, callee, env, func(i int) (Value, bool, *Fault) { return args[i](in, ctx, env) })
+			}
+		}
+		if into, typed := e.DecodeInto.(types.Type); typed {
+			// ADR 0082 §5: a Database query the checker typed reads its rows
+			// into the row type it recorded, as evalCall does.
+			field := callee.Field
+			return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+				v, earlyReturn, f := in.evalQualifiedCallWith(ctx, callee, e.Args, env, func(i int) (Value, bool, *Fault) { return args[i](in, ctx, env) })
+				if f == nil && !earlyReturn {
+					return in.readQueryResult(field, v, into)
+				}
+				return v, earlyReturn, f
+			}
+		}
+		if e.DecodeInto != nil {
 			return nil
 		}
 		switch target := callee.Target.(type) {

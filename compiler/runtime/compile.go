@@ -91,6 +91,20 @@ func (in *Interp) compiledBody(params []syntax.Param, body *syntax.Block) *cbody
 	return c.(*cbody)
 }
 
+// compiledTestBody is a test's body compiled, once per Interp: a block
+// with no parameters that produces nothing (ADR 0154 tier 1).
+func (in *Interp) compiledTestBody(body *syntax.Block) *cbody {
+	if c, ok := in.compiled.Load(body); ok {
+		return c.(*cbody)
+	}
+	r := &resolver{}
+	names := r.open()
+	block := compileStmts(body, false, r)
+	r.close()
+	c, _ := in.compiled.LoadOrStore(body, &cbody{block: block, names: names, size: r.size})
+	return c.(*cbody)
+}
+
 // compileBlock is a nested block, in a scope of its own.
 func compileBlock(b *syntax.Block, producing bool, r *resolver) *cblock {
 	names := r.open()
