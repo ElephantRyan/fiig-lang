@@ -261,6 +261,51 @@ func TestCompiledBodiesMatchTheTreeWalk(t *testing.T) {
     }
     return t;
 }`}, "f", map[string]Value{"n": Int(5)}},
+		// ADR 0154 tier 1: slots, and the fast paths on them.
+		{"a local and an expression", []string{`rule f(a: int, b: int, x: float, y: float, s: string, t: string) -> List<string> {
+    return ["${a + b * 2}", "${a - (b % 3)}", "${x + y * 2.0}", "${a < b}", "${s == t}", "${s < t}", "${x <= y}"];
+}`}, "f", map[string]Value{"a": Int(10), "b": Int(4), "x": Float(1.5), "y": Float(0.25), "s": Str("ab"), "t": Str("ab")}},
+		{"a local and an expression that overflows", []string{`rule f(a: int, b: int) -> int {
+    return a + b * 4;
+}`}, "f", map[string]Value{"a": Int(1), "b": Int(1 << 62)}},
+		{"a local divided by an expression that is zero", []string{`rule f(a: int, b: int) -> int {
+    return a / (b - b);
+}`}, "f", map[string]Value{"a": Int(7), "b": Int(3)}},
+		{"shadowing patterns and loop variables", []string{`rule f(xs: List<int>, r: Result<int, string>) -> List<int> {
+    x: int = 100;
+    out: List<int> = [];
+    for (x in xs) {
+        out = append(out, x);
+    }
+    match (r) {
+        Ok(x) -> {
+            out = append(out, x);
+        },
+        Err(_) -> {
+            out = append(out, 0);
+        }
+    }
+    x = x + 1;
+    return append(out, x);
+}`}, "f", map[string]Value{"xs": List{Elems: []Value{Int(1), Int(2)}}, "r": Result{Ok: true, Value: Int(7)}}},
+		{"sibling blocks share slots", []string{`rule f(n: int) -> List<int> {
+    out: List<int> = [];
+    if (n > 0) {
+        a = n * 2;
+        out = append(out, a);
+    }
+    if (n > 1) {
+        b = n * 3;
+        out = append(out, b);
+    }
+    i: int = 0;
+    while (i < n) {
+        c = i * i;
+        out = append(out, c);
+        i = i + 1;
+    }
+    return out;
+}`}, "f", map[string]Value{"n": Int(3)}},
 		// ADR 0154 tier 1: nodes compiled since ADR 0115.
 		{"unary minus", []string{`rule f(a: int, x: float) -> List<string> {
     return ["${-a}", "${-(a + 1)}", "${-x}", "${-(-a)}"];

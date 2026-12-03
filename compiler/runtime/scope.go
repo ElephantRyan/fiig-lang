@@ -45,15 +45,83 @@ type callFrame struct {
 	callCtx
 	env  Env
 	args [frameArgs]Value
+	// body is the compiled body the call runs, nil when bodies are
+	// walked; its locals are env's slots (ADR 0154 tier 1).
+	body *cbody
 }
 
 const frameArgs = 4
 
-// newCallFrame is a frame for a call with n parameters, and the slice its
-// arguments go in, inside the frame when they fit.
-func newCallFrame(n int) (*callFrame, []Value) {
-	fr := &callFrame{}
-	fr.env.vars = fr.env.inline[:0]
+// Frames that hold their slots, so a call's frame and its locals are
+// one allocation sized to the body (ADR 0154 tier 1).
+type (
+	frame1 struct {
+		callFrame
+		store [1]binding
+	}
+	frame2 struct {
+		callFrame
+		store [2]binding
+	}
+	frame4 struct {
+		callFrame
+		store [4]binding
+	}
+	frame8 struct {
+		callFrame
+		store [8]binding
+	}
+	frame16 struct {
+		callFrame
+		store [16]binding
+	}
+)
+
+// newCallFrame is a frame for a call of decl with n parameters, and the
+// slice its arguments go in, inside the frame when they fit.
+func (in *Interp) newCallFrame(decl syntax.Decl, n int) (*callFrame, []Value) {
+	var body *cbody
+	if !in.walkOnly {
+		if params, b, _, ok := callableShape(decl); ok && b != nil {
+			body = in.compiledBody(params, b)
+		}
+	}
+	size := 0
+	if body != nil {
+		size = body.size
+	}
+	var fr *callFrame
+	switch {
+	case size == 0:
+		fr = &callFrame{}
+	case size <= 1:
+		f := &frame1{}
+		fr = &f.callFrame
+		fr.env.slots = f.store[:size]
+	case size <= 2:
+		f := &frame2{}
+		fr = &f.callFrame
+		fr.env.slots = f.store[:size]
+	case size <= 4:
+		f := &frame4{}
+		fr = &f.callFrame
+		fr.env.slots = f.store[:size]
+	case size <= 8:
+		f := &frame8{}
+		fr = &f.callFrame
+		fr.env.slots = f.store[:size]
+	case size <= 16:
+		f := &frame16{}
+		fr = &f.callFrame
+		fr.env.slots = f.store[:size]
+	default:
+		fr = &callFrame{}
+		fr.env.slots = make([]binding, size)
+	}
+	fr.body = body
+	if body != nil {
+		fr.env.names = body.names
+	}
 	if n <= frameArgs {
 		return fr, fr.args[:n]
 	}

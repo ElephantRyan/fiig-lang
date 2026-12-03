@@ -81,7 +81,7 @@ func (in *Interp) callProvider(ctx context.Context, p Provider, member string, a
 	if gw == nil {
 		return nil, false, Faultf("capability %s has no operation %q", p.Group.Name, member)
 	}
-	fr, vals := newCallFrame(len(gw.Params))
+	fr, vals := in.newCallFrame(gw, len(gw.Params))
 	supplied, early, earlyReturn, fault := in.evalParamArgs(ctx, env, args, gw.Params, vals)
 	if fault != nil || earlyReturn {
 		return early, earlyReturn, fault

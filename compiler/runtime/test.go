@@ -230,7 +230,7 @@ func (in *Interp) fakeCall(ctx context.Context, p Provider, member string, args 
 	if gw == nil {
 		return nil, false, Faultf("this test reaches %s.%s, which fake %s doesn't have (ADR 0091 §4)", p.Group.Name, member, f.TargetName()), true
 	}
-	fr, vals := newCallFrame(len(gw.Params))
+	fr, vals := in.newCallFrame(gw, len(gw.Params))
 	supplied, early, earlyReturn, fault := in.evalParamArgs(ctx, env, args, gw.Params, vals)
 	if fault != nil || earlyReturn {
 		return early, earlyReturn, fault, true

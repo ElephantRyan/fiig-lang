@@ -26,11 +26,20 @@ type cexpr func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault)
 // an early return, or nothing beside a fault.
 type cint func(in *Interp, ctx context.Context, env *Env) (n int64, v Value, ret bool, f *Fault)
 
-// cblock is a compiled block. scoped is whether it needs a scope of its
-// own: one that binds no names runs in its parent's.
+// cblock is a compiled block. names is what it binds in a scope of its
+// own, nil when it binds nothing and so runs in its parent's.
 type cblock struct {
-	stmts  []cstmt
-	scoped bool
+	stmts []cstmt
+	names *scopeNames
+}
+
+// cbody is a declaration's body compiled: its block, the names its root
+// scope binds (the parameters first), and how many slots a call needs
+// (ADR 0154 tier 1).
+type cbody struct {
+	block *cblock
+	names *scopeNames
+	size  int
 }
 
 // run is evalBlock.
@@ -58,42 +67,55 @@ func (b *cblock) run(in *Interp, ctx context.Context, env *Env) (Value, bool, *F
 // in runs b as a nested block of env's: in a child scope when it binds
 // names, as evalBlock(ctx, b, env.Child(), ...) does, but reused.
 func (b *cblock) in(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
-	if b.scoped {
-		env = env.scratch()
+	if b.names != nil {
+		env = env.scratch(b.names)
 	}
 	return b.run(in, ctx, env)
 }
 
-// compiledBody is body compiled, once per Interp.
-func (in *Interp) compiledBody(body *syntax.Block) *cblock {
+// compiledBody is body compiled, once per Interp, with params bound
+// first in its root scope.
+func (in *Interp) compiledBody(params []syntax.Param, body *syntax.Block) *cbody {
 	if c, ok := in.compiled.Load(body); ok {
-		return c.(*cblock)
+		return c.(*cbody)
 	}
-	c, _ := in.compiled.LoadOrStore(body, compileBlock(body, true))
-	return c.(*cblock)
+	r := &resolver{}
+	names := r.open()
+	for _, p := range params {
+		r.declare(p.Name, false)
+	}
+	block := compileStmts(body, true, r)
+	r.close()
+	c, _ := in.compiled.LoadOrStore(body, &cbody{block: block, names: names, size: r.size})
+	return c.(*cbody)
 }
 
-func compileBlock(b *syntax.Block, producing bool) *cblock {
-	out := &cblock{stmts: make([]cstmt, len(b.Stmts))}
-	for i, s := range b.Stmts {
-		out.stmts[i] = compileStmt(s, producing && i == len(b.Stmts)-1)
-		switch s.(type) {
-		case *syntax.ExprStmt, *syntax.ReturnStmt, *syntax.BreakStmt, *syntax.ContinueStmt,
-			*syntax.IfStmt, *syntax.WhileStmt, *syntax.ForStmt, *syntax.MatchStmt:
-			// Each binds nothing in the block's own scope.
-		default:
-			out.scoped = true
-		}
+// compileBlock is a nested block, in a scope of its own.
+func compileBlock(b *syntax.Block, producing bool, r *resolver) *cblock {
+	names := r.open()
+	out := compileStmts(b, producing, r)
+	r.close()
+	if len(names.names) > 0 {
+		out.names = names
 	}
 	return out
 }
 
-func compileStmt(s syntax.Stmt, producingHere bool) cstmt {
+// compileStmts is b's statements, binding in the innermost open scope.
+func compileStmts(b *syntax.Block, producing bool, r *resolver) *cblock {
+	out := &cblock{stmts: make([]cstmt, len(b.Stmts))}
+	for i, s := range b.Stmts {
+		out.stmts[i] = compileStmt(s, producing && i == len(b.Stmts)-1, r)
+	}
+	return out
+}
+
+func compileStmt(s syntax.Stmt, producingHere bool, r *resolver) cstmt {
 	switch s := s.(type) {
 	case *syntax.Binding:
-		return compileBinding(s)
+		return compileBinding(s, r)
 	case *syntax.ExprStmt:
-		value := compileExpr(s.Value)
+		value := compileExpr(s.Value, r)
 		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 			val, earlyReturn, fault := value(in, ctx, env)
 			if fault != nil {
@@ -108,7 +130,7 @@ func compileStmt(s syntax.Stmt, producingHere bool) cstmt {
 		if s.Value == nil {
 			return func(*Interp, context.Context, *Env) (Value, bool, *Fault) { return None{}, true, nil }
 		}
-		value := compileExpr(s.Value)
+		value := compileExpr(s.Value, r)
 		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 			val, _, fault := value(in, ctx, env)
 			if fault != nil {
@@ -123,13 +145,18 @@ func compileStmt(s syntax.Stmt, producingHere bool) cstmt {
 		jump := Value(loopJump{label: s.Label})
 		return func(*Interp, context.Context, *Env) (Value, bool, *Fault) { return jump, true, nil }
 	case *syntax.IfStmt:
-		return compileIf(s, producingHere)
+		return compileIf(s, producingHere, r)
 	case *syntax.WhileStmt:
-		return compileWhile(s)
+		return compileWhile(s, r)
 	case *syntax.ForStmt:
-		return compileFor(s)
+		return compileFor(s, r)
 	case *syntax.MatchStmt:
-		return compileMatch(s, producingHere)
+		return compileMatch(s, producingHere, r)
+	case *syntax.ExpectStmt:
+		// `expect x is Pattern` binds the pattern's names in this scope.
+		if s.Pattern != nil {
+			r.declarePattern(s.Pattern)
+		}
 	}
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 		return in.evalStmt(ctx, s, env, producingHere)
@@ -140,21 +167,26 @@ func compileStmt(s syntax.Stmt, producingHere bool) cstmt {
 // scope, and any other binding reassigns the reassignable local it names
 // or else binds, as evalStmt does. An int from arithmetic is stored
 // unboxed.
-func compileBinding(s *syntax.Binding) cstmt {
+func compileBinding(s *syntax.Binding, r *resolver) cstmt {
 	name, typed := s.Name, s.Type != nil
-	at := new(slot)
-	store := func(env *Env, b binding) {
-		if !typed {
-			if old := env.lookup(name, at); old != nil && old.reassignable {
-				old.v, old.n, old.isInt = b.v, b.n, b.isInt
-				return
-			}
-		}
-		b.name, b.reassignable = name, typed
-		env.put(b)
+	// The value can't see the name it binds, so it is compiled first.
+	var ivalue cint
+	var value cexpr
+	arithmetic := isArithmetic(s.Value)
+	if arithmetic {
+		ivalue = compileInt(s.Value, r)
+	} else {
+		value = compileExpr(s.Value, r)
 	}
-	if isArithmetic(s.Value) {
-		value := compileInt(s.Value)
+	slot, reassignable := r.find(name)
+	reassigns := !typed && slot >= 0 && reassignable
+	if !reassigns {
+		slot = r.declare(name, typed)
+	}
+	// Each closure writes the slot itself, rather than through another
+	// closure, since a binding runs on every loop iteration.
+	if arithmetic {
+		value := ivalue
 		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 			n, v, earlyReturn, fault := value(in, ctx, env)
 			if fault != nil {
@@ -163,15 +195,18 @@ func compileBinding(s *syntax.Binding) cstmt {
 			if earlyReturn {
 				return v, true, nil
 			}
+			at := &env.slots[slot]
+			if !reassigns {
+				at.name, at.reassignable = name, typed
+			}
 			if v != nil {
-				store(env, binding{v: v})
+				at.v, at.n, at.isInt = v, 0, false
 			} else {
-				store(env, binding{n: n, isInt: true})
+				at.v, at.n, at.isInt = nil, n, true
 			}
 			return nil, false, nil
 		}
 	}
-	value := compileExpr(s.Value)
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 		val, earlyReturn, fault := value(in, ctx, env)
 		if fault != nil {
@@ -180,7 +215,11 @@ func compileBinding(s *syntax.Binding) cstmt {
 		if earlyReturn {
 			return val, true, nil
 		}
-		store(env, binding{v: val})
+		at := &env.slots[slot]
+		if !reassigns {
+			at.name, at.reassignable = name, typed
+		}
+		at.v, at.n, at.isInt = val, 0, false
 		return nil, false, nil
 	}
 }
@@ -207,8 +246,8 @@ func isArithmetic(e syntax.Expr) bool {
 
 // compileCond is evalCond: whether the condition holds, or the value of
 // an early return from it.
-func compileCond(e syntax.Expr) func(in *Interp, ctx context.Context, env *Env) (bool, Value, bool, *Fault) {
-	cond := compileExpr(e)
+func compileCond(e syntax.Expr, r *resolver) func(in *Interp, ctx context.Context, env *Env) (bool, Value, bool, *Fault) {
+	cond := compileExpr(e, r)
 	return func(in *Interp, ctx context.Context, env *Env) (bool, Value, bool, *Fault) {
 		val, earlyReturn, fault := cond(in, ctx, env)
 		if fault != nil || earlyReturn {
@@ -222,16 +261,16 @@ func compileCond(e syntax.Expr) func(in *Interp, ctx context.Context, env *Env) 
 	}
 }
 
-func compileIf(s *syntax.IfStmt, producingHere bool) cstmt {
-	conds := []func(*Interp, context.Context, *Env) (bool, Value, bool, *Fault){compileCond(s.Cond)}
-	blocks := []*cblock{compileBlock(s.Then, producingHere)}
+func compileIf(s *syntax.IfStmt, producingHere bool, r *resolver) cstmt {
+	conds := []func(*Interp, context.Context, *Env) (bool, Value, bool, *Fault){compileCond(s.Cond, r)}
+	blocks := []*cblock{compileBlock(s.Then, producingHere, r)}
 	for _, ei := range s.ElseIfs {
-		conds = append(conds, compileCond(ei.Cond))
-		blocks = append(blocks, compileBlock(ei.Then, producingHere))
+		conds = append(conds, compileCond(ei.Cond, r))
+		blocks = append(blocks, compileBlock(ei.Then, producingHere, r))
 	}
 	var otherwise *cblock
 	if s.Else != nil {
-		otherwise = compileBlock(s.Else, producingHere)
+		otherwise = compileBlock(s.Else, producingHere, r)
 	}
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 		for i, cond := range conds {
@@ -253,15 +292,15 @@ func compileIf(s *syntax.IfStmt, producingHere bool) cstmt {
 	}
 }
 
-func compileWhile(s *syntax.WhileStmt) cstmt {
-	cond := compileCond(s.Cond)
-	body := compileBlock(s.Body, false)
+func compileWhile(s *syntax.WhileStmt, r *resolver) cstmt {
+	cond := compileCond(s.Cond, r)
+	body := compileBlock(s.Body, false, r)
 	label := s.Label
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 		// One scope for the body, emptied each iteration (ADR 0115 §3).
 		bodyEnv := env
-		if body.scoped {
-			bodyEnv = env.scratch()
+		if body.names != nil {
+			bodyEnv = env.scratch(body.names)
 		}
 		for {
 			if f := checkCancelled(ctx); f != nil {
@@ -274,7 +313,7 @@ func compileWhile(s *syntax.WhileStmt) cstmt {
 			if !ok {
 				return nil, false, nil
 			}
-			if body.scoped {
+			if body.names != nil {
 				bodyEnv.reset()
 			}
 			val, jumped, fault := body.run(in, ctx, bodyEnv)
@@ -285,9 +324,16 @@ func compileWhile(s *syntax.WhileStmt) cstmt {
 	}
 }
 
-func compileFor(s *syntax.ForStmt) cstmt {
-	iterable := compileExpr(s.Iterable)
-	body := compileBlock(s.Body, false)
+func compileFor(s *syntax.ForStmt, r *resolver) cstmt {
+	iterable := compileExpr(s.Iterable, r)
+	// The loop variable and the body's names share one scope.
+	names := r.open()
+	varSlot := r.declare(s.Var, false)
+	if s.Value != "" {
+		r.declare(s.Value, false)
+	}
+	body := compileStmts(s.Body, false, r)
+	r.close()
 	name, label := s.Var, s.Label
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 		iterVal, earlyReturn, fault := iterable(in, ctx, env)
@@ -310,16 +356,16 @@ func compileFor(s *syntax.ForStmt) cstmt {
 		default:
 			return nil, false, Faultf("for ... in iterable is not a List or bytes (got %s)", iterVal)
 		}
-		// The loop variable needs a scope even when the body binds nothing.
-		// It stays first in that scope, and each iteration sets its value.
-		bodyEnv := env.scratch()
-		bodyEnv.bindFresh(name, nil)
+		// One scope for the variable and the body, emptied each iteration.
+		bodyEnv := env.scratch(names)
 		for i := range count {
 			if f := checkCancelled(ctx); f != nil {
 				return nil, false, f
 			}
-			bodyEnv.resetTo(1)
-			if v := &bodyEnv.vars[0]; list != nil {
+			bodyEnv.reset()
+			v := &bodyEnv.slots[varSlot]
+			v.name = name
+			if list != nil {
 				v.v = list[i]
 			} else {
 				v.n, v.isInt = int64(data[i]), true
@@ -333,25 +379,12 @@ func compileFor(s *syntax.ForStmt) cstmt {
 	}
 }
 
-func compileMatch(s *syntax.MatchStmt, producingHere bool) cstmt {
-	subject := compileExpr(s.Subject)
-	type arm struct {
-		pattern syntax.Pattern
-		expr    cexpr
-		block   *cblock
-	}
-	arms := make([]arm, len(s.Arms))
-	for i, a := range s.Arms {
-		arms[i].pattern = a.Pattern
-		switch body := a.Body.(type) {
-		case syntax.ExprBody:
-			arms[i].expr = compileExpr(body.Expr)
-		case *syntax.Block:
-			arms[i].block = compileBlock(body, producingHere)
-		default:
-			return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
-				return in.evalStmt(ctx, s, env, producingHere)
-			}
+func compileMatch(s *syntax.MatchStmt, producingHere bool, r *resolver) cstmt {
+	subject := compileExpr(s.Subject, r)
+	arms, ok := compileArms(s, producingHere, r)
+	if !ok {
+		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+			return in.evalStmt(ctx, s, env, producingHere)
 		}
 	}
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
@@ -363,9 +396,8 @@ func compileMatch(s *syntax.MatchStmt, producingHere bool) cstmt {
 			return v, true, nil
 		}
 		// One scope for the arms, emptied before each is tried (ADR 0115 §3).
-		armEnv := env.scratch()
 		for _, a := range arms {
-			armEnv.reset()
+			armEnv := env.scratch(a.names)
 			if !MatchPattern(a.pattern, v, armEnv) {
 				continue
 			}
@@ -385,12 +417,43 @@ func compileMatch(s *syntax.MatchStmt, producingHere bool) cstmt {
 	}
 }
 
+// A carm is a compiled match arm: its pattern, the names it binds, and
+// its value or its block, which runs in the arm's scope.
+type carm struct {
+	pattern syntax.Pattern
+	names   *scopeNames
+	expr    cexpr
+	block   *cblock
+}
+
+// compileArms is s's arms, each in a scope of its own holding what its
+// pattern binds; false for an arm body this doesn't compile.
+func compileArms(s *syntax.MatchStmt, producing bool, r *resolver) ([]carm, bool) {
+	arms := make([]carm, len(s.Arms))
+	for i, a := range s.Arms {
+		arms[i].pattern = a.Pattern
+		arms[i].names = r.open()
+		r.declarePattern(a.Pattern)
+		switch body := a.Body.(type) {
+		case syntax.ExprBody:
+			arms[i].expr = compileExpr(body.Expr, r)
+		case *syntax.Block:
+			arms[i].block = compileStmts(body, producing, r)
+		default:
+			r.close()
+			return nil, false
+		}
+		r.close()
+	}
+	return arms, true
+}
+
 // constExpr is a closure producing v, boxed once.
 func constExpr(v Value) cexpr {
 	return func(*Interp, context.Context, *Env) (Value, bool, *Fault) { return v, false, nil }
 }
 
-func compileExpr(e syntax.Expr) cexpr {
+func compileExpr(e syntax.Expr, r *resolver) cexpr {
 	if v, ok := constValue(e); ok {
 		return constExpr(v)
 	}
@@ -402,20 +465,20 @@ func compileExpr(e syntax.Expr) cexpr {
 		case "true", "false":
 			return constExpr(Bool(e.Name == "true"))
 		}
-		name, at := e.Name, new(slot)
+		name, at := e.Name, r.slotOf(e.Name)
 		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
-			if b := env.lookup(name, at); b != nil {
+			if b := env.local(at, name); b != nil {
 				return b.value(), false, nil
 			}
 			// A group used as a value, or an undefined name.
 			return in.evalExpr(ctx, e, env)
 		}
 	case *syntax.StringLit:
-		return compileString(e)
+		return compileString(e, r)
 	case *syntax.ParenExpr:
-		return compileExpr(e.Inner)
+		return compileExpr(e.Inner, r)
 	case *syntax.NotExpr:
-		operand := compileExpr(e.Operand)
+		operand := compileExpr(e.Operand, r)
 		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 			v, earlyReturn, fault := operand(in, ctx, env)
 			if fault != nil || earlyReturn {
@@ -428,7 +491,7 @@ func compileExpr(e syntax.Expr) cexpr {
 			return Bool(!b), false, nil
 		}
 	case *syntax.TryExpr:
-		operand := compileExpr(e.Operand)
+		operand := compileExpr(e.Operand, r)
 		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 			v, earlyReturn, fault := operand(in, ctx, env)
 			if fault != nil || earlyReturn {
@@ -446,7 +509,7 @@ func compileExpr(e syntax.Expr) cexpr {
 	case *syntax.ListLit:
 		elems := make([]cexpr, len(e.Elems))
 		for i, el := range e.Elems {
-			elems[i] = compileExpr(el)
+			elems[i] = compileExpr(el, r)
 		}
 		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 			out := make([]Value, len(elems))
@@ -460,19 +523,19 @@ func compileExpr(e syntax.Expr) cexpr {
 			return List{Elems: out}, false, nil
 		}
 	case *syntax.BinaryExpr:
-		return compileBinary(e)
+		return compileBinary(e, r)
 	case *syntax.NegExpr:
-		return compileNeg(e)
+		return compileNeg(e, r)
 	case *syntax.MatchExpr:
-		return compileMatchValue(e.Match)
+		return compileMatchValue(e.Match, r)
 	case *syntax.MapLit:
-		return compileMapLit(e)
+		return compileMapLit(e, r)
 	case *syntax.BytesLit:
-		return compileBytesLit(e)
+		return compileBytesLit(e, r)
 	case *syntax.FieldAccess:
-		return compileFieldAccess(e)
+		return compileFieldAccess(e, r)
 	case *syntax.CallExpr:
-		if c := compileCall(e); c != nil {
+		if c := compileCall(e, r); c != nil {
 			return c
 		}
 	}
@@ -483,11 +546,11 @@ func compileExpr(e syntax.Expr) cexpr {
 
 // compileBytesLit is evalBytesLit, with each int segment's value computed
 // as an int64 and the buffer sized for the fixed-width segments up front.
-func compileBytesLit(e *syntax.BytesLit) cexpr {
+func compileBytesLit(e *syntax.BytesLit, r *resolver) cexpr {
 	segs := e.Segments
 	var head cexpr
 	if len(segs) > 0 && segs[0].Encoding.Kind == syntax.SegBytes {
-		head, segs = compileExpr(segs[0].Value), segs[1:]
+		head, segs = compileExpr(segs[0].Value, r), segs[1:]
 	}
 	type segment struct {
 		enc   syntax.Encoding
@@ -499,10 +562,10 @@ func compileBytesLit(e *syntax.BytesLit) cexpr {
 	for i, seg := range segs {
 		compiled[i].enc = seg.Encoding
 		if seg.Encoding.Kind == syntax.SegInt {
-			compiled[i].n = compileInt(seg.Value)
+			compiled[i].n = compileInt(seg.Value, r)
 			fixed += seg.Encoding.Bits
 		} else {
-			compiled[i].value = compileExpr(seg.Value)
+			compiled[i].value = compileExpr(seg.Value, r)
 		}
 	}
 	fixed = (fixed + 7) / 8
@@ -566,12 +629,12 @@ func compileBytesLit(e *syntax.BytesLit) cexpr {
 	}
 }
 
-func compileString(e *syntax.StringLit) cexpr {
+func compileString(e *syntax.StringLit, r *resolver) cexpr {
 	parts := make([]cexpr, len(e.Parts))
 	interpolated := false
 	for i, part := range e.Parts {
 		if part.Interp != nil {
-			parts[i] = compileExpr(part.Interp)
+			parts[i] = compileExpr(part.Interp, r)
 			interpolated = true
 		}
 	}
@@ -603,16 +666,16 @@ func compileString(e *syntax.StringLit) cexpr {
 // name that isn't a local (a config, an enum, a group) and an imported
 // package's enum go to evalFieldAccess; any other target is compiled, and
 // its field read as evalFieldAccess reads one.
-func compileFieldAccess(e *syntax.FieldAccess) cexpr {
+func compileFieldAccess(e *syntax.FieldAccess, r *resolver) cexpr {
 	walk := func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 		return in.evalFieldAccess(ctx, e, env)
 	}
 	field := e.Field
 	switch target := e.Target.(type) {
 	case *syntax.Ident:
-		name, at := target.Name, new(slot)
+		name, at := target.Name, r.slotOf(target.Name)
 		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
-			if b := env.lookup(name, at); b != nil {
+			if b := env.local(at, name); b != nil {
 				if rec, ok := b.v.(Record); ok {
 					if f, ok := rec.Fields[field]; ok {
 						return f, false, nil
@@ -625,10 +688,13 @@ func compileFieldAccess(e *syntax.FieldAccess) cexpr {
 		// `alias.Enum.Variant` names an imported enum's variant; `a.b.c`
 		// reads fields. Which it is depends on whether the root is a local.
 		root, isName := target.Target.(*syntax.Ident)
-		value := compileExpr(target)
-		at := new(slot)
+		value := compileExpr(target, r)
+		at := -1
+		if isName {
+			at = r.slotOf(root.Name)
+		}
 		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
-			if isName && env.lookup(root.Name, at) == nil {
+			if isName && env.local(at, root.Name) == nil {
 				return walk(in, ctx, env)
 			}
 			v, earlyReturn, fault := value(in, ctx, env)
@@ -638,7 +704,7 @@ func compileFieldAccess(e *syntax.FieldAccess) cexpr {
 			return in.fieldOf(ctx, v, field)
 		}
 	}
-	value := compileExpr(e.Target)
+	value := compileExpr(e.Target, r)
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 		v, earlyReturn, fault := value(in, ctx, env)
 		if fault != nil || earlyReturn {
@@ -649,8 +715,8 @@ func compileFieldAccess(e *syntax.FieldAccess) cexpr {
 }
 
 // compileNeg is unary minus, as evalExpr does it.
-func compileNeg(e *syntax.NegExpr) cexpr {
-	operand := compileExpr(e.Operand)
+func compileNeg(e *syntax.NegExpr, r *resolver) cexpr {
+	operand := compileExpr(e.Operand, r)
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 		v, earlyReturn, fault := operand(in, ctx, env)
 		if fault != nil || earlyReturn {
@@ -674,25 +740,12 @@ func compileNeg(e *syntax.NegExpr) cexpr {
 }
 
 // compileMatchValue is evalMatchValue: a match used as a value.
-func compileMatchValue(s *syntax.MatchStmt) cexpr {
-	subject := compileExpr(s.Subject)
-	type arm struct {
-		pattern syntax.Pattern
-		expr    cexpr
-		block   *cblock
-	}
-	arms := make([]arm, len(s.Arms))
-	for i, a := range s.Arms {
-		arms[i].pattern = a.Pattern
-		switch body := a.Body.(type) {
-		case syntax.ExprBody:
-			arms[i].expr = compileExpr(body.Expr)
-		case *syntax.Block:
-			arms[i].block = compileBlock(body, false)
-		default:
-			return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
-				return in.evalMatchValue(ctx, s, env)
-			}
+func compileMatchValue(s *syntax.MatchStmt, r *resolver) cexpr {
+	subject := compileExpr(s.Subject, r)
+	arms, ok := compileArms(s, false, r)
+	if !ok {
+		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+			return in.evalMatchValue(ctx, s, env)
 		}
 	}
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
@@ -700,9 +753,8 @@ func compileMatchValue(s *syntax.MatchStmt) cexpr {
 		if fault != nil || earlyReturn {
 			return v, earlyReturn, fault
 		}
-		armEnv := env.scratch()
 		for _, a := range arms {
-			armEnv.reset()
+			armEnv := env.scratch(a.names)
 			if !MatchPattern(a.pattern, v, armEnv) {
 				continue
 			}
@@ -721,11 +773,11 @@ func compileMatchValue(s *syntax.MatchStmt) cexpr {
 
 // compileMapLit is a map literal, as evalExpr builds one: a repeated key
 // is a fault (ADR 0065 §5).
-func compileMapLit(e *syntax.MapLit) cexpr {
+func compileMapLit(e *syntax.MapLit, r *resolver) cexpr {
 	keys := make([]cexpr, len(e.Entries))
 	values := make([]cexpr, len(e.Entries))
 	for i, en := range e.Entries {
-		keys[i], values[i] = compileExpr(en.Key), compileExpr(en.Value)
+		keys[i], values[i] = compileExpr(en.Key, r), compileExpr(en.Value, r)
 	}
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 		m := Map{}
@@ -747,10 +799,10 @@ func compileMapLit(e *syntax.MapLit) cexpr {
 	}
 }
 
-func compileBinary(e *syntax.BinaryExpr) cexpr {
+func compileBinary(e *syntax.BinaryExpr, r *resolver) cexpr {
 	switch e.Op {
 	case syntax.OpAnd, syntax.OpOr, syntax.OpDefault:
-		left, right := compileExpr(e.Left), compileExpr(e.Right)
+		left, right := compileExpr(e.Left, r), compileExpr(e.Right, r)
 		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 			l, earlyReturn, fault := left(in, ctx, env)
 			if fault != nil || earlyReturn {
@@ -784,7 +836,7 @@ func compileBinary(e *syntax.BinaryExpr) cexpr {
 			return rb, false, nil
 		}
 	case syntax.OpAdd, syntax.OpSub, syntax.OpMul, syntax.OpDiv, syntax.OpMod:
-		arith := compileInt(e)
+		arith := compileInt(e, r)
 		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 			n, v, earlyReturn, fault := arith(in, ctx, env)
 			if fault != nil || earlyReturn || v != nil {
@@ -793,9 +845,9 @@ func compileBinary(e *syntax.BinaryExpr) cexpr {
 			return intValue(n), false, nil
 		}
 	case syntax.OpEq, syntax.OpNe, syntax.OpLt, syntax.OpLe, syntax.OpGt, syntax.OpGe:
-		left, right := compileInt(e.Left), compileInt(e.Right)
+		left, right := compileInt(e.Left, r), compileInt(e.Right, r)
 		op := e.Op
-		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+		general := func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 			ln, lv, earlyReturn, fault := left(in, ctx, env)
 			if fault != nil || earlyReturn {
 				return lv, earlyReturn, fault
@@ -805,27 +857,46 @@ func compileBinary(e *syntax.BinaryExpr) cexpr {
 				return rv, earlyReturn, fault
 			}
 			if lv == nil && rv == nil {
-				switch op {
-				case syntax.OpEq:
-					return Bool(ln == rn), false, nil
-				case syntax.OpNe:
-					return Bool(ln != rn), false, nil
-				case syntax.OpLt:
-					return Bool(ln < rn), false, nil
-				case syntax.OpLe:
-					return Bool(ln <= rn), false, nil
-				case syntax.OpGt:
-					return Bool(ln > rn), false, nil
-				default:
-					return Bool(ln >= rn), false, nil
-				}
+				return Bool(compareInts(op, ln, rn)), false, nil
 			}
 			return in.applyBinary(e, boxed(ln, lv), boxed(rn, rv))
+		}
+		l, lok := intLeafOf(e.Left, r)
+		rl, rok := intLeafOf(e.Right, r)
+		if !lok || !rok {
+			return general
+		}
+		// `i < n`: both operands a local or a constant, read here rather
+		// than through a closure each; general handles anything else.
+		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+			ln, lok := l.read(env)
+			rn, rok := rl.read(env)
+			if lok && rok {
+				return Bool(compareInts(op, ln, rn)), false, nil
+			}
+			return general(in, ctx, env)
 		}
 	}
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 		return in.evalBinary(ctx, e, env)
 	}
+}
+
+// compareInts is a comparison of two ints.
+func compareInts(op syntax.BinaryOp, a, b int64) bool {
+	switch op {
+	case syntax.OpEq:
+		return a == b
+	case syntax.OpNe:
+		return a != b
+	case syntax.OpLt:
+		return a < b
+	case syntax.OpLe:
+		return a <= b
+	case syntax.OpGt:
+		return a > b
+	}
+	return a >= b
 }
 
 // intBinary is e's arithmetic on operands already evaluated, in int64
@@ -855,18 +926,18 @@ func (in *Interp) intBinary(e *syntax.BinaryExpr, ln int64, lv Value, rn int64, 
 // An intLeaf is an operand that is a local or an int constant.
 type intLeaf struct {
 	name    string
-	at      *slot
+	at      int
 	c       int64
 	isConst bool
 }
 
-func intLeafOf(e syntax.Expr) (intLeaf, bool) {
+func intLeafOf(e syntax.Expr, r *resolver) (intLeaf, bool) {
 	if v, ok := constValue(e); ok {
 		n, isInt := v.(Int)
 		return intLeaf{c: int64(n), isConst: true}, isInt
 	}
 	if id, ok := e.(*syntax.Ident); ok && id.Name != "None" && id.Name != "true" && id.Name != "false" {
-		return intLeaf{name: id.Name, at: new(slot)}, true
+		return intLeaf{name: id.Name, at: r.slotOf(id.Name)}, true
 	}
 	return intLeaf{}, false
 }
@@ -876,7 +947,16 @@ func (l *intLeaf) read(env *Env) (int64, bool) {
 	if l.isConst {
 		return l.c, true
 	}
-	b := env.lookup(l.name, l.at)
+	// Env.local, written out: this is the hottest read there is.
+	if uint(l.at) < uint(len(env.slots)) {
+		if b := &env.slots[l.at]; b.isInt {
+			return b.n, true
+		} else if b.v != nil {
+			n, ok := b.v.(Int)
+			return int64(n), ok
+		}
+	}
+	b := env.unbound(l.at, l.name)
 	if b == nil {
 		return 0, false
 	}
@@ -922,7 +1002,7 @@ func intValue(n int64) Value {
 // compileInt compiles e for a context that wants an int: arithmetic stays
 // in int64 while both operands are ints, with applyBinary's overflow and
 // division faults, and goes to applyBinary for anything else.
-func compileInt(e syntax.Expr) cint {
+func compileInt(e syntax.Expr, r *resolver) cint {
 	if v, ok := constValue(e); ok {
 		if n, isInt := v.(Int); isInt {
 			c := int64(n)
@@ -935,9 +1015,9 @@ func compileInt(e syntax.Expr) cint {
 		if e.Name == "None" || e.Name == "true" || e.Name == "false" {
 			break
 		}
-		name, at := e.Name, new(slot)
+		name, at := e.Name, r.slotOf(e.Name)
 		return func(in *Interp, ctx context.Context, env *Env) (int64, Value, bool, *Fault) {
-			b := env.lookup(name, at)
+			b := env.local(at, name)
 			if b == nil {
 				v, earlyReturn, fault := in.evalExpr(ctx, e, env)
 				return 0, v, earlyReturn, fault
@@ -951,11 +1031,11 @@ func compileInt(e syntax.Expr) cint {
 			return 0, b.v, false, nil
 		}
 	case *syntax.ParenExpr:
-		return compileInt(e.Inner)
+		return compileInt(e.Inner, r)
 	case *syntax.BinaryExpr:
 		switch e.Op {
 		case syntax.OpAdd, syntax.OpSub, syntax.OpMul, syntax.OpDiv, syntax.OpMod:
-			left, right := compileInt(e.Left), compileInt(e.Right)
+			left, right := compileInt(e.Left, r), compileInt(e.Right, r)
 			general := func(in *Interp, ctx context.Context, env *Env) (int64, Value, bool, *Fault) {
 				ln, lv, earlyReturn, fault := left(in, ctx, env)
 				if fault != nil || earlyReturn {
@@ -968,8 +1048,28 @@ func compileInt(e syntax.Expr) cint {
 				return in.intBinary(e, ln, lv, rn, rv)
 			}
 			divides := e.Op == syntax.OpDiv || e.Op == syntax.OpMod
-			l, lok := intLeafOf(e.Left)
-			r, rok := intLeafOf(e.Right)
+			l, lok := intLeafOf(e.Left, r)
+			r, rok := intLeafOf(e.Right, r)
+			if !rok && lok {
+				// `sum + i % 7`: the left operand read here, the right
+				// through its closure.
+				return func(in *Interp, ctx context.Context, env *Env) (int64, Value, bool, *Fault) {
+					ln, lok := l.read(env)
+					if !lok {
+						return general(in, ctx, env)
+					}
+					rn, rv, earlyReturn, fault := right(in, ctx, env)
+					if fault != nil || earlyReturn {
+						return 0, rv, earlyReturn, fault
+					}
+					if rv == nil && (rn != 0 || !divides) {
+						if n, ok := intArith(e.Op, ln, rn); ok {
+							return n, nil, false, nil
+						}
+					}
+					return in.intBinary(e, ln, nil, rn, rv)
+				}
+			}
 			if !rok {
 				return general
 			}
@@ -1014,7 +1114,7 @@ func compileInt(e syntax.Expr) cint {
 			}
 		}
 	}
-	value := compileExpr(e)
+	value := compileExpr(e, r)
 	return func(in *Interp, ctx context.Context, env *Env) (int64, Value, bool, *Fault) {
 		v, earlyReturn, fault := value(in, ctx, env)
 		if fault != nil || earlyReturn {

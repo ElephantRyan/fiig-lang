@@ -190,7 +190,7 @@ func (in *Interp) callDecl(ctx context.Context, sc scope, displayName string, de
 	if !ok {
 		return nil, Faultf("%q is not callable", displayName)
 	}
-	fr, vals := newCallFrame(len(params))
+	fr, vals := in.newCallFrame(decl, len(params))
 	for i, p := range params {
 		vals[i] = args[p.Name]
 	}
@@ -229,6 +229,9 @@ func (in *Interp) callDeclValues(ctx context.Context, sc scope, displayName stri
 	fr.callCtx = callCtx{Context: ctx, info: callInfo{sc: sc, depth: depth}, done: ctx.Done()}
 	ctx = &fr.callCtx
 	env := &fr.env
+	// ADR 0154 tier 1: a compiled body's locals are slots in the frame,
+	// the parameters first; newCallFrame set them up.
+	compiled := fr.body
 	for i, p := range params {
 		v := args[i]
 		if v == nil {
@@ -238,14 +241,19 @@ func (in *Interp) callDeclValues(ctx context.Context, sc scope, displayName stri
 			}
 			return nil, fault
 		}
+		if compiled != nil {
+			// The resolver gave the parameters the first slots, in order.
+			env.slots[i] = binding{name: p.Name, v: v}
+			continue
+		}
 		env.Bind(p.Name, v)
 	}
 	var val Value
 	var fault *Fault
-	if in.walkOnly {
+	if compiled == nil {
 		val, _, fault = in.evalBlock(ctx, body, env, true)
 	} else {
-		val, _, fault = in.compiledBody(body).run(in, ctx, env)
+		val, _, fault = compiled.block.run(in, ctx, env)
 	}
 	if fault != nil {
 		fault = fault.withFrame(displayName)

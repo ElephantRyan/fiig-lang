@@ -196,7 +196,7 @@ func (in *Interp) callDeclInPackage(ctx context.Context, pkg *types.Package, ali
 	if !ok {
 		return nil, false, Faultf("%q is not callable", field)
 	}
-	fr, vals := newCallFrame(len(params))
+	fr, vals := in.newCallFrame(decl, len(params))
 	supplied, early, earlyReturn, fault := in.evalParamArgs(ctx, env, args, params, vals)
 	if fault != nil || earlyReturn {
 		return early, earlyReturn, fault
@@ -219,7 +219,7 @@ func (in *Interp) evalDeclCall(ctx context.Context, sc scope, name string, decl 
 	if !ok {
 		return nil, false, Faultf("%q is not callable", name)
 	}
-	fr, vals := newCallFrame(len(params))
+	fr, vals := in.newCallFrame(decl, len(params))
 	supplied, early, earlyReturn, fault := in.evalParamArgs(ctx, env, args, params, vals)
 	if fault != nil || earlyReturn {
 		return early, earlyReturn, fault

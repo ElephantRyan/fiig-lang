@@ -1,6 +1,9 @@
 package runtime
 
-import "sync/atomic"
+import (
+	"fmt"
+	"os"
+)
 
 // Env is a lexical scope of local bindings. Declarations aren't closures —
 // a rule/conversion/activity/gateway/workflow body only ever sees its own parameters and
@@ -13,17 +16,29 @@ import "sync/atomic"
 //
 // ADR 0115 §3: a scope's bindings are a short list, searched from the
 // newest, not a hash map. Most scopes hold a few names, so a new scope is
-// one allocation, with its first envInline bindings inside the Env itself,
+// one allocation, with its first envInline bindings beside the Env itself,
 // and a lookup compares a few strings rather than hashing one. A scope
 // that grows past envIndexed names gets an index.
+//
+// ADR 0154 tier 1: a compiled body's locals live in slots, one array per
+// call that every scope of the call shares. The resolver (resolve.go)
+// gives each name a body binds a slot when the body is compiled, so
+// compiled code reads and writes slots[i] and never searches. A compiled
+// scope also carries names, the slots of the names bound in it, so the
+// tree walk, which some nodes still fall back to, finds those locals by
+// name in the same slots compiled code uses. A scope the tree walk makes
+// (Child) has no names and keeps its bindings in vars, as before.
 type Env struct {
-	vars   []binding
-	inline [envInline]binding
+	vars []binding
 	// index is vars by name, built once vars passes envIndexed.
 	index  map[string]int
 	parent *Env
 	// spare is the child scope scratch hands out, kept for reuse.
 	spare *Env
+	// slots are the call's locals, shared by its compiled scopes; names
+	// says which of them are bound in this scope.
+	slots []binding
+	names *scopeNames
 }
 
 // binding is one name in a scope. reassignable marks one declared with a
@@ -45,38 +60,74 @@ func (b *binding) value() Value {
 	return b.v
 }
 
+// bound is whether b holds a value: a slot is empty until its name is
+// bound, and emptied again when its scope is entered again.
+func (b *binding) bound() bool {
+	return b.v != nil || b.isInt
+}
+
+// scopeNames is the names a compiled scope binds and the slot of each.
+type scopeNames struct {
+	names []string
+	slots []int
+}
+
+// slotOf is name's slot in this scope, or -1.
+func (s *scopeNames) slotOf(name string) int {
+	for i, n := range s.names {
+		if n == name {
+			return s.slots[i]
+		}
+	}
+	return -1
+}
+
+// strictSlots makes binding a name a compiled scope didn't declare a
+// panic rather than a binding the tree walk alone can see: the resolver
+// missed a name. Tests set it with FIIG_STRICT_SLOTS=1.
+var strictSlots = os.Getenv("FIIG_STRICT_SLOTS") != ""
+
 const (
 	envInline  = 4
 	envIndexed = 16
 )
 
+// inlineEnv is an Env and room for its first bindings, allocated together.
+// A call's root scope doesn't use it: its locals are slots (ADR 0154 tier
+// 1), so the frame holds a bare Env.
+type inlineEnv struct {
+	Env
+	inline [envInline]binding
+}
+
 // NewEnv creates a fresh root scope.
 func NewEnv() *Env {
-	e := &Env{}
+	e := &inlineEnv{}
 	e.vars = e.inline[:0]
-	return e
+	return &e.Env
 }
 
 // Child creates a nested scope — bindings made in it don't leak back out
 // once the block ends, since the parent's own bindings are never written to.
 func (e *Env) Child() *Env {
-	c := &Env{parent: e}
+	c := &inlineEnv{}
+	c.parent = e
 	c.vars = c.inline[:0]
-	return c
+	return &c.Env
 }
 
-// scratch is a child scope of e for a nested block of compiled code: the
-// same one each time, emptied (ADR 0115 §3). A scope's nested blocks run
-// one after another, never two at once, and nothing outlives its block:
-// fiig has no closures, and compiled code runs only in a call's own
-// frame, which no other goroutine runs in.
-func (e *Env) scratch() *Env {
+// scratch is a child scope of e for a nested block of compiled code,
+// binding names: the same one each time, emptied (ADR 0115 §3). A scope's
+// nested blocks run one after another, never two at once, and nothing
+// outlives its block: fiig has no closures, and compiled code runs only in
+// a call's own frame, which no other goroutine runs in.
+func (e *Env) scratch(names *scopeNames) *Env {
 	c := e.spare
 	if c == nil {
 		c = e.Child()
 		e.spare = c
-		return c
 	}
+	c.slots, c.names = e.slots, names
 	c.reset()
 	return c
 }
@@ -86,61 +137,66 @@ func (e *Env) scratch() *Env {
 // Nothing outlives the block a scope is for: fiig has no closures, and a
 // concurrent expression waits for every body before it returns.
 func (e *Env) reset() {
-	clear(e.vars)
-	e.vars = e.vars[:0]
-	e.index = nil
-}
-
-// resetTo empties e's bindings after its first n, so a for loop's next
-// iteration keeps its variable where it was and only changes its value.
-func (e *Env) resetTo(n int) {
-	if len(e.vars) > n {
-		clear(e.vars[n:])
-		e.vars = e.vars[:n]
+	if len(e.vars) > 0 {
+		clear(e.vars)
+		e.vars = e.vars[:0]
 		e.index = nil
 	}
-}
-
-// bindFresh is Bind in a scope reset has just emptied, where name can't
-// be bound yet, so there is nothing to look for first.
-func (e *Env) bindFresh(name string, v Value) {
-	e.vars = append(e.vars, binding{name: name, v: v})
-}
-
-// A slot is where a compiled name was last found from its point in the
-// code: how many scopes up, and its position in that scope, plus one, so
-// the zero slot means not found yet. A block binds its names in the same
-// order every time it runs, and only a loop variable or a pattern, each in
-// a scope of its own, may hide a name from an outer scope, so from one
-// point in the code a name is nearly always where it was last time;
-// lookup checks there first and searches only when it isn't (ADR 0115 §3).
-type slot = atomic.Uint64
-
-// lookup is name's binding in e or an enclosing scope, or nil, read from
-// at when the slot still holds and searched for, then remembered, when it
-// doesn't. The pointer is good until the scope it is in binds again.
-func (e *Env) lookup(name string, at *slot) *binding {
-	if pos := at.Load(); pos != 0 {
-		cur := e
-		for hops := pos >> 32; hops > 0 && cur != nil; hops-- {
-			cur = cur.parent
-		}
-		if i := int(uint32(pos)) - 1; cur != nil && i < len(cur.vars) && cur.vars[i].name == name {
-			return &cur.vars[i]
+	if e.names != nil {
+		for _, i := range e.names.slots {
+			e.slots[i] = binding{}
 		}
 	}
-	var hops uint64
-	for cur := e; cur != nil; cur = cur.parent {
-		if i := cur.find(name); i >= 0 {
-			at.Store(hops<<32 | uint64(i+1))
-			return &cur.vars[i]
+}
+
+// local is the binding compiled code reads for name, which the resolver
+// put in slot i (-1 when name isn't a local there): the slot when it is
+// bound, else whatever a search by name finds, else nil. It is small
+// enough to inline, so a bound slot costs no call.
+func (e *Env) local(i int, name string) *binding {
+	if uint(i) < uint(len(e.slots)) {
+		if b := &e.slots[i]; b.v != nil || b.isInt {
+			return b
 		}
-		hops++
+	}
+	return e.unbound(i, name)
+}
+
+// unbound is local for a name whose slot is empty or that has none.
+func (e *Env) unbound(i int, name string) *binding {
+	if i < 0 {
+		return nil
+	}
+	return e.lookup(name)
+}
+
+// own is name's binding in e's own scope, or nil.
+func (e *Env) own(name string) *binding {
+	if e.names != nil {
+		if i := e.names.slotOf(name); i >= 0 {
+			if b := &e.slots[i]; b.bound() {
+				return b
+			}
+			return nil
+		}
+	}
+	if i := e.find(name); i >= 0 {
+		return &e.vars[i]
 	}
 	return nil
 }
 
-// find is name's position in e's own bindings, or -1.
+// lookup is name's binding in e or an enclosing scope, or nil.
+func (e *Env) lookup(name string) *binding {
+	for cur := e; cur != nil; cur = cur.parent {
+		if b := cur.own(name); b != nil {
+			return b
+		}
+	}
+	return nil
+}
+
+// find is name's position in e's own vars, or -1.
 func (e *Env) find(name string) int {
 	if e.index != nil {
 		if i, ok := e.index[name]; ok {
@@ -158,10 +214,8 @@ func (e *Env) find(name string) int {
 
 // Get looks up name in e or any enclosing scope.
 func (e *Env) Get(name string) (Value, bool) {
-	for cur := e; cur != nil; cur = cur.parent {
-		if i := cur.find(name); i >= 0 {
-			return cur.vars[i].value(), true
-		}
+	if b := e.lookup(name); b != nil {
+		return b.value(), true
 	}
 	return nil, false
 }
@@ -182,9 +236,19 @@ func (e *Env) set(name string, v Value, reassignable bool) {
 	e.put(binding{name: name, v: v, reassignable: reassignable})
 }
 
-// put stores b in e's own scope, replacing any binding of its name.
+// put stores b in e's own scope, replacing any binding of its name: in
+// its slot when the scope is compiled and declares it.
 func (e *Env) put(b binding) {
 	name := b.name
+	if e.names != nil {
+		if i := e.names.slotOf(name); i >= 0 {
+			e.slots[i] = b
+			return
+		}
+		if strictSlots {
+			panic(fmt.Sprintf("a compiled scope binds %q, which the resolver gave no slot", name))
+		}
+	}
 	if i := e.find(name); i >= 0 {
 		e.vars[i] = b
 		return
@@ -213,6 +277,13 @@ func (e *Env) snapshot() envSnapshot {
 	var out envSnapshot
 	for cur := e; cur != nil; cur = cur.parent {
 		var vars []binding
+		if cur.names != nil {
+			for _, i := range cur.names.slots {
+				if b := cur.slots[i]; b.bound() && b.reassignable {
+					vars = append(vars, b)
+				}
+			}
+		}
 		for _, b := range cur.vars {
 			if b.reassignable {
 				vars = append(vars, b)
@@ -242,14 +313,10 @@ func (e *Env) restore(s envSnapshot) {
 // or no scope binds name. The checker rejects both cases before run time, so
 // a false here means the caller should bind the name instead.
 func (e *Env) Reassign(name string, v Value) bool {
-	for cur := e; cur != nil; cur = cur.parent {
-		if i := cur.find(name); i >= 0 {
-			if !cur.vars[i].reassignable {
-				return false
-			}
-			cur.vars[i].v, cur.vars[i].n, cur.vars[i].isInt = v, 0, false
-			return true
-		}
+	b := e.lookup(name)
+	if b == nil || !b.reassignable {
+		return false
 	}
-	return false
+	b.v, b.n, b.isInt = v, 0, false
+	return true
 }

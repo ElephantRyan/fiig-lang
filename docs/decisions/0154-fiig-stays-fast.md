@@ -67,11 +67,10 @@ its numbers go in this ADR's results section, as ADR 0115 did.
    one of them; nested blocks reuse slots. A compiled read is `frame[i]`:
    no name, no hops, no atomic cache.
 
-   A node compiled code still hands to the tree walk is given a scope
-   that reads the frame by name: one per block, made only when a
-   fallback first runs in it, and kept for the call. So slots don't wait
-   for every node to be compiled, and the tree walk and compiled code
-   still see one set of locals.
+   Each compiled scope also records which slots its names are in, so a
+   node compiled code still hands to the tree walk finds the same locals
+   by name. So slots don't wait for every node to be compiled, and the
+   tree walk and compiled code still see one set of locals.
 
    One slot per distinct name, as CPython does, isn't enough: the
    checker refuses a binding that shadows a name, but a pattern or a
@@ -289,3 +288,48 @@ imported package.
 | records, calls, parse | | | no significant change |
 
 murmur2's allocations fell from 1,460,415 to 1,361,325 a run.
+
+### Tier 1, step 1: slots
+
+A body's locals are slots in its call's frame (`resolve.go`,
+`env.go`). The resolver gives every name a body binds a slot as the
+body is compiled: parameters first, then each block's bindings, each
+loop's variable and each arm's pattern names, in scopes that mirror the
+checker's, so a pattern's `x` and an outer `x` are two slots. A closed
+scope's slots are reused by the next. Compiled code reads and writes
+`slots[i]`; each compiled scope also carries its names and their slots,
+so a node that still falls back to the tree walk finds the same locals
+by name. `FIIG_STRICT_SLOTS=1` makes a name bound in a compiled scope
+without a slot a panic; every test in the three modules passes with it.
+
+Two changes keep calls from paying for it:
+
+- **A frame sized to its body.** A frame and its slots are one
+  allocation, in size classes of 1, 2, 4, 8 and 16 slots, and
+  parameters go straight into the first slots.
+- **No inline bindings in a call's root scope.** The four bindings an
+  `Env` kept inside itself moved to the scopes the tree walk makes
+  (`inlineEnv`), since a compiled call's locals are slots. The frame
+  for a body with one local is 264 bytes (Go's 288-byte size class),
+  where every frame was 368 (384) before.
+
+And three that shorten the hottest paths: an int operand is read from its
+slot without a call, a binding writes its slot without a second closure,
+and a comparison or an addition whose left operand is a local reads it
+directly.
+
+`.github/perf-compare.sh` against 53af8b4, eight interleaved runs each:
+
+| Workload | Before | After | Change |
+|---|---|---|---|
+| while | 501 ms (50 ns an iteration) | 264 ms (26 ns) | -47% |
+| bytes | 25.4 ms | 17.3 ms (16 ns a byte) | -32% |
+| calls | 37.0 ms | 30.1 ms | -19% |
+| floats | 60.5 ms | 49.6 ms | -18% |
+| build | 1.82 ms | 1.54 ms | -15% |
+| records | 4.90 ms | 4.57 ms | -7% |
+| parse | 12.1 ms | 11.4 ms | -6% |
+| murmur2, json | | | no significant change |
+
+`while` is at tier 1's target of 25 ns within noise. What is left in it
+is a Go call per node and the boxing tier 2 removes.

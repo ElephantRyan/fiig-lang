@@ -11,10 +11,10 @@ import (
 // `Err(x)`, a call to a declaration by its bare name, and a built-in
 // method on a local value, `data.slice(a, b)`. compileCall returns nil
 // for any other call, which evalCall handles.
-func compileCall(e *syntax.CallExpr) cexpr {
+func compileCall(e *syntax.CallExpr, r *resolver) cexpr {
 	args := make([]cexpr, len(e.Args))
 	for i, a := range e.Args {
-		args[i] = compileExpr(a.Value)
+		args[i] = compileExpr(a.Value, r)
 	}
 	fallback := func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 		return in.evalCall(ctx, e, env)
@@ -47,9 +47,9 @@ func compileCall(e *syntax.CallExpr) cexpr {
 			if target.Name == types.JsonGroup {
 				return nil
 			}
-			return compileMethodCall(e, target.Name, callee.Field, args, fallback)
+			return compileMethodCall(e, target.Name, callee.Field, args, fallback, r)
 		case *syntax.BytesLit, *syntax.CallExpr, *syntax.ListLit, *syntax.ParenExpr, *syntax.StringLit:
-			return compileValueMethodCall(e, compileExpr(target), callee.Field, args)
+			return compileValueMethodCall(e, compileExpr(target, r), callee.Field, args, r)
 		case *syntax.FieldAccess:
 			// `order.items.length()` calls a method on a field, but
 			// `alias.Capability.call()` names an imported capability:
@@ -58,10 +58,10 @@ func compileCall(e *syntax.CallExpr) cexpr {
 			if !isName {
 				return nil
 			}
-			method := compileValueMethodCall(e, compileExpr(target), callee.Field, args)
-			at := new(slot)
+			method := compileValueMethodCall(e, compileExpr(target, r), callee.Field, args, r)
+			at := r.slotOf(root.Name)
 			return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
-				if env.lookup(root.Name, at) == nil {
+				if env.local(at, root.Name) == nil {
 					return fallback(in, ctx, env)
 				}
 				return method(in, ctx, env)
@@ -93,7 +93,7 @@ func compileDeclCall(e *syntax.CallExpr, name string, args []cexpr, fallback cex
 		if !ok {
 			return nil, false, Faultf("%q is not callable", name)
 		}
-		fr, vals := newCallFrame(len(params))
+		fr, vals := in.newCallFrame(decl, len(params))
 		posIdx := 0
 		for i, a := range e.Args {
 			v, earlyReturn, fault := args[i](in, ctx, env)
@@ -131,10 +131,10 @@ func compileDeclCall(e *syntax.CallExpr, name string, args []cexpr, fallback cex
 // compileMethodCall is evalQualifiedCall's built-in method on a local
 // value. A target that isn't a local, or holds a capability group, goes to
 // evalCall, which reads a capability, a group, or a prelude group by name.
-func compileMethodCall(e *syntax.CallExpr, target, method string, args []cexpr, fallback cexpr) cexpr {
-	at, named := new(slot), hasNamedArg(e.Args)
+func compileMethodCall(e *syntax.CallExpr, target, method string, args []cexpr, fallback cexpr, r *resolver) cexpr {
+	at, named := r.slotOf(target), hasNamedArg(e.Args)
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
-		b := env.lookup(target, at)
+		b := env.local(at, target)
 		if b == nil {
 			return fallback(in, ctx, env)
 		}
@@ -148,7 +148,7 @@ func compileMethodCall(e *syntax.CallExpr, target, method string, args []cexpr, 
 
 // compileValueMethodCall is evalQualifiedCall's built-in method on a value
 // that isn't a name: `<<a: u32be>>.xor(m)`, `data.slice(0, 4).length()`.
-func compileValueMethodCall(e *syntax.CallExpr, target cexpr, method string, args []cexpr) cexpr {
+func compileValueMethodCall(e *syntax.CallExpr, target cexpr, method string, args []cexpr, r *resolver) cexpr {
 	named := hasNamedArg(e.Args)
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 		t, earlyReturn, fault := target(in, ctx, env)
