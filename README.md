@@ -75,6 +75,7 @@ fiig migrate -caps caps.json <dir>              apply pending migrations
 fiig config <dir>                               list the settings a program reads
 fiig openapi <dir> <adapter>...                 print an OpenAPI document
 fiig test <dir>                                run the tests under test/
+fiig lock <dir>                                accept changed dependencies
 fiig fmt -w <file.fiig>...                      format files
 fiig lsp                                        the language server an editor starts
 ```

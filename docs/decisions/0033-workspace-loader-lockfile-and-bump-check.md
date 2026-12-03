@@ -1,7 +1,9 @@
 # ADR 0033: Workspace-Scanned Loader, Lockfile, and Contract-Diff Version-Bump Check
 
 Status: Accepted. Amended by ADR 0105 (2026-11-20): a manifest belongs to a
-module, not to each package, and a folder is a package.
+module, not to each package, and a folder is a package. Amended by ADR
+0153 (2026-12-03): commands check the lockfile, and only `fiig lock`
+writes it (§4).
 Date: 2026-10-09
 
 ## Context

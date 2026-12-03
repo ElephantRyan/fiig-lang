@@ -31,8 +31,11 @@ so a program migrates once per release, and each is listed under
   code that implements or fakes one.
 - **`fiig.stream.Delivery` has `key` and `headers`** (ADR 0118), for code
   that builds one by hand, such as a test fake.
-- **Lockfiles record `source` relative to the package.** The first
-  `fiig check` rewrites each lockfile once.
+- **Commands check the lockfile instead of rewriting it** (ADR 0153). A
+  dependency whose version or contents differ from `fiig.lock.json` stops
+  the load until `fiig lock <dir>` accepts it. Run `fiig lock` once after
+  upgrading; it also records `source` relative to the package and drops
+  `"toolchain": "dev"`.
 
 ### Added
 
@@ -50,6 +53,8 @@ so a program migrates once per release, and each is listed under
 - **A formula may return a `Result`** (ADR 0151), and a `formulas` group may
   keep private helpers.
 - **`fiig catalog`** reads the packages built into the toolchain.
+- **`fiig lock`** resolves a program's dependencies and writes its
+  lockfile (ADR 0153).
 
 ### Bundled packages
 

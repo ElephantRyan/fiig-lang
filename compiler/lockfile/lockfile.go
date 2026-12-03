@@ -1,10 +1,10 @@
 // Package lockfile implements ADR 0032's deliverable 7: the generated
 // record of a build's actual resolved dependency versions and content
 // hashes, as opposed to the manifest's own merely-declared minimums
-// (compiler/manifest). It never decides policy itself — compiler/loader
-// resolves the build and hands the outcome here to be written down, the
-// same split go.sum/Cargo.lock each draw against their own module/crate
-// resolver.
+// (compiler/manifest). compiler/loader resolves the build; Check compares
+// the outcome with the recorded file, and only `fiig lock` (Write)
+// changes it (ADR 0153), as Go builds read go.sum and `go mod tidy`
+// writes it.
 package lockfile
 
 import (
@@ -12,7 +12,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -56,9 +58,9 @@ type Entry struct {
 // the same determinism Milestone 3's registry.Generate already commits
 // to for its own output.
 type Lockfile struct {
-	// Toolchain is the fiig release that wrote the file
-	// (compiler/version), so a build's lockfile says which toolchain
-	// resolved it. Write sets it.
+	// Toolchain is the fiig release that last locked the program
+	// (compiler/version). Write sets it, a dev build to nothing, and no
+	// command compares it (ADR 0153 §3).
 	Toolchain    string  `json:"toolchain,omitempty"`
 	Dependencies []Entry `json:"dependencies,omitempty"`
 }
@@ -84,7 +86,8 @@ func HashFiles(files map[string][]byte) string {
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }
 
-// Write records lf at root's Filename, with this toolchain's version, sorting Dependencies by Path
+// Write records lf at root's Filename, with this toolchain's release (none
+// for a dev build, ADR 0153 §3), sorting Dependencies by Path
 // first so the written file is deterministic regardless of the order
 // its caller resolved them in.
 //
@@ -100,7 +103,11 @@ func Write(root string, lf *Lockfile) error {
 		}
 	}
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Path < sorted[j].Path })
-	data, err := json.MarshalIndent(&Lockfile{Toolchain: version.Version, Dependencies: sorted}, "", "  ")
+	toolchain := version.Version
+	if toolchain == "dev" {
+		toolchain = ""
+	}
+	data, err := json.MarshalIndent(&Lockfile{Toolchain: toolchain, Dependencies: sorted}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -125,4 +132,61 @@ func Load(root string) (*Lockfile, error) {
 		return nil, fmt.Errorf("%s: invalid JSON: %w", Filename, err)
 	}
 	return &lf, nil
+}
+
+// Check compares what loaded with root's lockfile, and never changes a
+// lockfile that exists (ADR 0153): a package with none gets one written,
+// so a new program needs no extra step. Each error names a dependency
+// that differs from the recorded one; a recorded dependency nothing needs
+// is fine. A builtin isn't compared (its code is the toolchain's, ADR
+// 0138 §2), and neither is Source, which says where a package was found,
+// not what it is.
+func Check(root string, loaded *Lockfile) []error {
+	recorded, err := Load(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		if err := Write(root, loaded); err != nil {
+			return []error{fmt.Errorf("writing %s: %w", Filename, err)}
+		}
+		return nil
+	}
+	if err != nil {
+		return []error{err}
+	}
+	byPath := map[string][]Entry{}
+	for _, r := range recorded.Dependencies {
+		byPath[r.Path] = append(byPath[r.Path], r)
+	}
+	var errs []error
+	for _, e := range loaded.Dependencies {
+		if strings.HasPrefix(e.Source, "builtin:") {
+			continue
+		}
+		rs := byPath[e.Path]
+		if len(rs) == 0 {
+			errs = append(errs, fmt.Errorf("%s: %s %s is a new dependency, not yet locked; run `fiig lock` to accept it", Filename, e.Path, e.Version))
+			continue
+		}
+		var same *Entry
+		var versions []string
+		for i := range rs {
+			versions = append(versions, rs[i].Version)
+			if rs[i].Version == e.Version {
+				same = &rs[i]
+			}
+		}
+		switch {
+		case same == nil:
+			errs = append(errs, fmt.Errorf("%s: %s is locked at %s but %s loaded; run `fiig lock` if the move is intended", Filename, e.Path, strings.Join(versions, ", "), e.Version))
+		case same.Hash != e.Hash:
+			errs = append(errs, fmt.Errorf("%s: %s %s changed without a new version (locked %s, found %s); run `fiig lock` if the change is intended", Filename, e.Path, e.Version, orNone(same.Hash), e.Hash))
+		}
+	}
+	return errs
+}
+
+func orNone(hash string) string {
+	if hash == "" {
+		return "no hash"
+	}
+	return hash
 }

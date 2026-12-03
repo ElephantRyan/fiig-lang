@@ -675,7 +675,8 @@ The manifest, `fiig.pkg.json`:
 ```
 
 `capabilities` is a compiler-enforced allowlist of what the package may use
-(ADR 0035). Version resolution is MVS, recorded in `fiig.lock.json`.
+(ADR 0035). Version resolution is MVS, recorded in `fiig.lock.json`, which
+every command checks and only `fiig lock` writes (ADR 0153).
 
 An application's manifest may also rename a dependency's config variables
 for its deployment, `"environment": {"acme.stripe": {"STRIPE_API_KEY":

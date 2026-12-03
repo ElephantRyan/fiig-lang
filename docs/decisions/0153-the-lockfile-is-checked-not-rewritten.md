@@ -1,6 +1,6 @@
 # ADR 0153: The Lockfile Is Checked, Not Rewritten
 
-Status: Proposed
+Status: Accepted (2026-12-03, by the owner). Implemented 2026-12-03.
 Date: 2026-12-02
 Amends: ADR 0033 §4 (the lockfile is written fresh on every run), ADR 0138
 §2 (what the `toolchain` field pins).
@@ -95,10 +95,10 @@ as with Go's `go.sum` of a dependency. A bundled package keeps no lockfile
   CHANGELOG lists it under **Breaking** with "run `fiig lock`".
 - Hearsay depends only on `fiig.http`, a builtin with no hash, so nothing
   changes for it except the `toolchain` noise ending.
-- Building this adds a test that loads every example module, so a stale
-  example lockfile fails CI instead of waiting for an audit. (A comment in
-  `compiler/checker`'s `TestValidCorpusHasNoDiagnostics` names such a test,
-  `TestCorpusModulesCheck`, but none exists.)
+- cmd/fiig's `TestCorpusTestsPass` loads every example module as `fiig
+  test` does, so a stale example lockfile fails CI instead of waiting for
+  an audit. (A comment in `compiler/checker` named a
+  `TestCorpusModulesCheck` that never existed; it now names this test.)
 
 ## Alternatives considered
 
@@ -110,9 +110,22 @@ as with Go's `go.sum` of a dependency. A bundled package keeps no lockfile
   `fiig check` passing on code `fiig serve` refuses is the kind of
   disagreement the audit flagged for cli adapters (EA-03).
 
-## Open questions
+## Resolved questions
 
-1. Should a lockfile error have a code, as checker diagnostics do? It is a
-   loading error, like an ambiguous dependency, not a bug in the program.
-2. Should `fiig lock -check` exist, to verify without loading the rest of
-   the program, for a fast CI step?
+1. **A lockfile error has no diagnostic code.** It is a loading error, like
+   an ambiguous dependency, not a bug in the program.
+2. **No `fiig lock -check`.** Every command already verifies as it loads,
+   so CI's `fiig check` or `fiig test` fails on a stale lockfile; a second
+   way to verify could disagree with the first. Go has no such flag either
+   (`go mod verify` checks the module cache, not `go.sum`). It can be added
+   later without breaking anything.
+
+## Implementation notes
+
+- `compiler/lockfile`: `Check` compares and writes only a missing file;
+  `Write` records no toolchain for a dev build.
+- `tooling/cli/lockcmd` is `fiig lock`. `check`, `run`, `test` and
+  `migrate` call `Check` where they called `Write`; `serve`, `openapi`,
+  `config` and `catalog` call it too. The editor's loader doesn't.
+- Every example lockfile was rewritten by `fiig lock`, which dropped
+  `"toolchain": "dev"`.

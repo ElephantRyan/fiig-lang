@@ -61,8 +61,12 @@ func Run(name string, argv []string, factories runtime.FactoryRegistry) int {
 			return 1
 		}
 		packages = loaded.Packages
-		if err := lockfile.Write(root, loaded.Lockfile); err != nil {
-			fmt.Fprintln(os.Stderr, "error writing lockfile:", err)
+		// The lockfile is read, not rewritten: `fiig lock` accepts a
+		// changed dependency (ADR 0153).
+		if errs := lockfile.Check(root, loaded.Lockfile); len(errs) > 0 {
+			for _, e := range errs {
+				fmt.Fprintln(os.Stderr, "error:", e)
+			}
 			return 1
 		}
 	}

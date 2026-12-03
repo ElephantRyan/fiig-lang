@@ -9,6 +9,7 @@
 //	fiig serve   [-addr ADDR] [-caps FILE] [-env-file FILE] [-allow-origin ORIGIN]... [-workspace DIR]... <root> <adapterName>...
 //	fiig openapi [-workspace DIR]... <root> <adapterName>...
 //	fiig config  [-caps FILE] [-workspace DIR]... <root> [entry]
+//	fiig lock    [-workspace DIR]... <root>
 //	fiig fmt     [-w] [-json] <file.fiig>...
 //	fiig catalog generate|find|explain|diff ...
 //	fiig lsp
@@ -34,6 +35,7 @@ import (
 	"fiig-lang/tooling/cli/checkcmd"
 	"fiig-lang/tooling/cli/configcmd"
 	"fiig-lang/tooling/cli/fmtcmd"
+	"fiig-lang/tooling/cli/lockcmd"
 	"fiig-lang/tooling/cli/migratecmd"
 	"fiig-lang/tooling/cli/runcmd"
 	"fiig-lang/tooling/cli/servecmd"
@@ -51,6 +53,7 @@ commands:
   config    list the environment variables a program reads
   test      run a package's tests (tests/)
   migrate   apply a program's pending migrations (migrations/)
+  lock      resolve a program's dependencies and write fiig.lock.json
   fmt       format .fiig files
   catalog   generate, search, and compare a program's registry
   calls     list what a file calls: each callee's kind and effects
@@ -81,6 +84,8 @@ func main() {
 		testcmd.Main("fiig test", args, sql)
 	case "migrate":
 		migratecmd.Main("fiig migrate", args, sql)
+	case "lock":
+		lockcmd.Main("fiig lock", args)
 	case "fmt":
 		fmtcmd.Main("fiig fmt", args)
 	case "calls":

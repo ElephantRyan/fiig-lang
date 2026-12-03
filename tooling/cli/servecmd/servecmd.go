@@ -50,6 +50,7 @@ import (
 
 	"fiig-lang/compiler/adapter"
 	"fiig-lang/compiler/loader"
+	"fiig-lang/compiler/lockfile"
 	"fiig-lang/compiler/logging"
 	"fiig-lang/compiler/runtime"
 	"fiig-lang/compiler/syntax"
@@ -442,6 +443,11 @@ func check(root string, names, workspaces []string, verb string) (*checked, erro
 		loaded, loadErrs := loader.Load(root, workspaces)
 		if len(loadErrs) > 0 {
 			return nil, errors.Join(loadErrs...)
+		}
+		// The lockfile is read, not rewritten: `fiig lock` accepts a
+		// changed dependency (ADR 0153).
+		if errs := lockfile.Check(root, loaded.Lockfile); len(errs) > 0 {
+			return nil, errors.Join(errs...)
 		}
 		packages = loaded.Packages
 		if len(loaded.Module) > 0 {

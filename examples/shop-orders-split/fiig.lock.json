@@ -1,5 +1,4 @@
 {
-  "toolchain": "dev",
   "dependencies": [
     {
       "path": "fiig.http",

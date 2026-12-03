@@ -28,6 +28,7 @@ import (
 	"text/tabwriter"
 
 	"fiig-lang/compiler/loader"
+	"fiig-lang/compiler/lockfile"
 	"fiig-lang/compiler/runtime"
 	"fiig-lang/compiler/syntax"
 	"fiig-lang/compiler/types"
@@ -60,6 +61,14 @@ func Main(name string, args []string) {
 	if loader.Wanted(root, workspaces) {
 		loaded, errs := loader.Load(root, workspaces)
 		if len(errs) > 0 {
+			for _, e := range errs {
+				fmt.Fprintln(os.Stderr, "error:", e)
+			}
+			os.Exit(1)
+		}
+		// The lockfile is read, not rewritten: `fiig lock` accepts a
+		// changed dependency (ADR 0153).
+		if errs := lockfile.Check(root, loaded.Lockfile); len(errs) > 0 {
 			for _, e := range errs {
 				fmt.Fprintln(os.Stderr, "error:", e)
 			}

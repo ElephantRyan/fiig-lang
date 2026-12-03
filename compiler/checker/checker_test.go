@@ -61,7 +61,7 @@ func rules(diags []Diagnostic) map[string]int {
 func TestValidCorpusHasNoDiagnostics(t *testing.T) {
 	root := findExamplesDir(t)
 	// A module (a folder with fiig.pkg.json, ADR 0105) is checked on its
-	// own, with its dependencies, by cmd/fiig's TestCorpusModulesCheck;
+	// own, with its dependencies and lockfile, by cmd/fiig's TestCorpusTestsPass;
 	// the rest of the corpus is one set of loose files.
 	var skip []string
 	manifests, _ := filepath.Glob(filepath.Join(root, "*", "fiig.pkg.json"))

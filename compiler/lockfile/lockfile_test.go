@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"fiig-lang/compiler/version"
@@ -54,19 +55,24 @@ func TestLoadMissingFile(t *testing.T) {
 	}
 }
 
-// TestWriteRecordsToolchain: the lockfile names the toolchain that wrote
-// it, whatever the caller's Lockfile held.
+// TestWriteRecordsToolchain: the lockfile names the release that wrote
+// it, whatever the caller's Lockfile held, and a dev build names none
+// (ADR 0153 §3).
 func TestWriteRecordsToolchain(t *testing.T) {
-	root := t.TempDir()
-	if err := Write(root, &Lockfile{Toolchain: "stale"}); err != nil {
-		t.Fatal(err)
-	}
-	lf, err := Load(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if lf.Toolchain != version.Version {
-		t.Fatalf("toolchain = %q, want %q", lf.Toolchain, version.Version)
+	defer func(v string) { version.Version = v }(version.Version)
+	for _, tc := range []struct{ build, want string }{{"v0.1.0-alpha.9", "v0.1.0-alpha.9"}, {"dev", ""}} {
+		version.Version = tc.build
+		root := t.TempDir()
+		if err := Write(root, &Lockfile{Toolchain: "stale"}); err != nil {
+			t.Fatal(err)
+		}
+		lf, err := Load(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lf.Toolchain != tc.want {
+			t.Errorf("%s build: toolchain = %q, want %q", tc.build, lf.Toolchain, tc.want)
+		}
 	}
 }
 
@@ -123,5 +129,56 @@ func TestWriteLeavesAnUnchangedFileAlone(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(path); bytes.Contains(got, []byte("\r")) || !bytes.Contains(got, []byte("2.1.0")) {
 		t.Errorf("a changed file wasn't written: %q", got)
+	}
+}
+
+// ADR 0153: Check writes a missing lockfile, and otherwise only compares.
+func TestCheckWritesAMissingLockfile(t *testing.T) {
+	dir := t.TempDir()
+	loaded := &Lockfile{Dependencies: []Entry{{Path: "acme.client", Version: "2.0.0", Hash: "sha256:bbbb", Source: "../acme-client"}}}
+	if errs := Check(dir, loaded); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	got, err := Load(dir)
+	if err != nil || len(got.Dependencies) != 1 || got.Dependencies[0].Hash != "sha256:bbbb" {
+		t.Fatalf("lockfile = %+v, %v", got, err)
+	}
+}
+
+func TestCheckComparesWithoutWriting(t *testing.T) {
+	recorded := &Lockfile{Dependencies: []Entry{
+		{Path: "acme.client", Version: "2.0.0", Hash: "sha256:bbbb", Source: "../acme-client"},
+		{Path: "acme.gone", Version: "1.0.0", Hash: "sha256:cccc", Source: "../acme-gone"},
+		{Path: "fiig.http", Version: "1.0.0", Source: "builtin:http"},
+	}}
+	cases := []struct {
+		name   string
+		loaded Entry
+		want   string
+	}{
+		{"same", Entry{Path: "acme.client", Version: "2.0.0", Hash: "sha256:bbbb", Source: "../elsewhere"}, ""},
+		{"builtin", Entry{Path: "fiig.http", Version: "1.1.0", Hash: "sha256:dddd", Source: "builtin:http"}, ""},
+		{"changed", Entry{Path: "acme.client", Version: "2.0.0", Hash: "sha256:eeee", Source: "../acme-client"}, "acme.client 2.0.0 changed without a new version (locked sha256:bbbb, found sha256:eeee)"},
+		{"moved", Entry{Path: "acme.client", Version: "2.1.0", Hash: "sha256:bbbb", Source: "../acme-client"}, "acme.client is locked at 2.0.0 but 2.1.0 loaded"},
+		{"new", Entry{Path: "acme.extra", Version: "1.0.0", Hash: "sha256:ffff", Source: "../acme-extra"}, "acme.extra 1.0.0 is a new dependency, not yet locked"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := Write(dir, recorded); err != nil {
+				t.Fatal(err)
+			}
+			before, _ := os.ReadFile(filepath.Join(dir, Filename))
+			errs := Check(dir, &Lockfile{Dependencies: []Entry{tc.loaded}})
+			switch {
+			case tc.want == "" && len(errs) > 0:
+				t.Errorf("want no error, got %v", errs)
+			case tc.want != "" && (len(errs) != 1 || !strings.Contains(errs[0].Error(), tc.want) || !strings.Contains(errs[0].Error(), "fiig lock")):
+				t.Errorf("want one error containing %q and naming fiig lock, got %v", tc.want, errs)
+			}
+			if after, _ := os.ReadFile(filepath.Join(dir, Filename)); !bytes.Equal(before, after) {
+				t.Error("Check changed an existing lockfile")
+			}
+		})
 	}
 }

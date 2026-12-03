@@ -13,7 +13,9 @@ import (
 // TestCorpusTestsPass is every corpus module (a folder with fiig.pkg.json,
 // ADR 0105) checked with its dependencies and its tests run, as `fiig test`
 // runs them: each gateway test on its own in-memory SQLite database. A
-// module with no tests is still checked, every folder package of it.
+// module with no tests is still checked, every folder package of it. Its
+// lockfile must exist and match what loads (ADR 0153), so a change to an
+// example library fails here until `fiig lock` records it.
 func TestCorpusTestsPass(t *testing.T) {
 	examples, err := filepath.Abs(filepath.Join("..", "..", "examples"))
 	if err != nil {
@@ -27,11 +29,8 @@ func TestCorpusTestsPass(t *testing.T) {
 	for _, m := range manifests {
 		root := filepath.Dir(m)
 		t.Run(filepath.Base(root), func(t *testing.T) {
-			// fiig test writes the lockfile, with sources relative to the
-			// working directory; put it back.
-			lock := filepath.Join(root, "fiig.lock.json")
-			if before, err := os.ReadFile(lock); err == nil {
-				defer os.WriteFile(lock, before, 0o644)
+			if _, err := os.Stat(filepath.Join(root, "fiig.lock.json")); err != nil {
+				t.Fatalf("no lockfile; run fiig lock -workspace examples examples/%s", filepath.Base(root))
 			}
 			if code := testcmd.Run(root, []string{examples}, sql); code != 0 {
 				t.Fatalf("fiig test exited %d", code)

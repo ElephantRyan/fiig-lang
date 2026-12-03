@@ -1,7 +1,9 @@
 # ADR 0138: A Renamed Package Keeps Its Migration History, and a Builtin Carries No Lock Hash
 
 Status: Accepted (2026-11-25, by the owner; the options chosen in review on
-2026-11-21). Implemented 2026-11-21 (see Implementation notes).
+2026-11-21). Implemented 2026-11-21 (see Implementation notes). Amended
+by ADR 0153 §3 (2026-12-03): `toolchain` records the release that last ran
+`fiig lock`, and no command compares it.
 Date: 2026-11-21
 Related: ADR 0096 (migrations), ADR 0033 (the lockfile), ADR 0032 (package
 versions), Hearsay GAPS G55 and G62.
