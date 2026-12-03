@@ -414,3 +414,39 @@ default and condition. Each is one expression, evaluated once per
 request or once at startup, not a body run in a loop. Retiring the tree
 walk from running code (step 3) means compiling these too, and is left
 until a workload shows it matters.
+
+### Tier 2: floats in slots, unboxed
+
+Ints were already stored unboxed in slots (ADR 0115 §3), so what tier 2
+had left to remove was the boxing of floats: every float an arithmetic
+expression produced, and every float a binding stored, was a heap
+allocation.
+
+A slot holds a float as its bits, with `isFloat` set, as it holds an
+int. The closures that compile arithmetic (`cint`) produce an int64 and
+a value; the value is nil for an int, and now `floatMark` for a float
+whose bits are in the int64. `+ - * / %` and the comparisons run on two
+floats without boxing, with `applyBinary`'s division and overflow faults
+(ADR 0048 §2.3). A float boxes only when it leaves for something that
+takes a `Value`. `floatMark` is never a value a program sees: `boxed` and
+`binding.setLane` turn it into a `Float`.
+
+This differs from §1 in how the types are known: at run time, by the
+lane each value arrives in, as ints already were, not from types the
+checker records. It needed no checker change and gets the boxing §1 was
+after. Recording types in the checker stays available if a later step
+needs a type before a value exists.
+
+The int path pays nothing for it: a leaf tries its int read first
+(`readInt`) and reads a float only when that fails. A first version read
+both at once and made `while`, `parse` and `enums` 4 to 7% slower; the
+timing gate in §4 caught it before it landed.
+
+`.github/perf-compare.sh` against d0895ac, eight interleaved runs each:
+
+| Workload | Before | After | Change |
+|---|---|---|---|
+| floats | 49.2 ms (49 ns a float) | 25.6 ms (26 ns) | -48% |
+| the rest | | | no significant change |
+
+`floats` allocates 6 times a run, down from 1,999,004.

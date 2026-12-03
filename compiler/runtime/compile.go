@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"math"
 	"strings"
 	"sync/atomic"
 
@@ -216,11 +217,7 @@ func compileBinding(s *syntax.Binding, r *resolver) cstmt {
 			if !reassigns {
 				at.name, at.reassignable = name, typed
 			}
-			if v != nil {
-				at.v, at.n, at.isInt = v, 0, false
-			} else {
-				at.v, at.n, at.isInt = nil, n, true
-			}
+			at.setLane(n, v)
 			return nil, false, nil
 		}
 	}
@@ -236,7 +233,7 @@ func compileBinding(s *syntax.Binding, r *resolver) cstmt {
 		if !reassigns {
 			at.name, at.reassignable = name, typed
 		}
-		at.v, at.n, at.isInt = val, 0, false
+		at.v, at.n, at.isInt, at.isFloat = val, 0, false, false
 		return nil, false, nil
 	}
 }
@@ -649,7 +646,7 @@ func compileBytesLit(e *syntax.BytesLit, r *resolver) cexpr {
 					return v, earlyReturn, fault
 				}
 				if v != nil {
-					return nil, false, Faultf("%s segment value is not an int (got %s)", seg.enc.Name, v)
+					return nil, false, Faultf("%s segment value is not an int (got %s)", seg.enc.Name, boxed(n, v))
 				}
 				if !intFits(n, seg.enc) {
 					return nil, false, Faultf("%d does not fit in %s", n, seg.enc.Name)
@@ -1065,10 +1062,10 @@ func compileBinary(e *syntax.BinaryExpr, r *resolver) cexpr {
 		arith := compileInt(e, r)
 		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 			n, v, earlyReturn, fault := arith(in, ctx, env)
-			if fault != nil || earlyReturn || v != nil {
+			if fault != nil || earlyReturn {
 				return v, earlyReturn, fault
 			}
-			return intValue(n), false, nil
+			return boxed(n, v), false, nil
 		}
 	case syntax.OpEq, syntax.OpNe, syntax.OpLt, syntax.OpLe, syntax.OpGt, syntax.OpGe:
 		left, right := compileInt(e.Left, r), compileInt(e.Right, r)
@@ -1085,6 +1082,9 @@ func compileBinary(e *syntax.BinaryExpr, r *resolver) cexpr {
 			if lv == nil && rv == nil {
 				return Bool(compareInts(op, ln, rn)), false, nil
 			}
+			if isFloatLane(lv) && isFloatLane(rv) {
+				return Bool(compareFloats(op, floatOf(ln), floatOf(rn))), false, nil
+			}
 			return in.applyBinary(e, boxed(ln, lv), boxed(rn, rv))
 		}
 		l, lok := intLeafOf(e.Left, r)
@@ -1095,10 +1095,17 @@ func compileBinary(e *syntax.BinaryExpr, r *resolver) cexpr {
 		// `i < n`: both operands a local or a constant, read here rather
 		// than through a closure each; general handles anything else.
 		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
-			ln, lok := l.read(env)
-			rn, rok := rl.read(env)
+			if ln, lok := l.readInt(env); lok {
+				if rn, rok := rl.readInt(env); rok {
+					return Bool(compareInts(op, ln, rn)), false, nil
+				}
+			}
+			ln, lv, lok := l.read(env)
+			rn, rv, rok := rl.read(env)
 			if lok && rok {
-				return Bool(compareInts(op, ln, rn)), false, nil
+				if isFloatLane(lv) && isFloatLane(rv) {
+					return Bool(compareFloats(op, floatOf(ln), floatOf(rn))), false, nil
+				}
 			}
 			return general(in, ctx, env)
 		}
@@ -1106,6 +1113,24 @@ func compileBinary(e *syntax.BinaryExpr, r *resolver) cexpr {
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 		return in.evalBinary(ctx, e, env)
 	}
+}
+
+// compareFloats is a comparison of two floats, which are never NaN (ADR
+// 0048 §2.3).
+func compareFloats(op syntax.BinaryOp, a, b float64) bool {
+	switch op {
+	case syntax.OpEq:
+		return a == b
+	case syntax.OpNe:
+		return a != b
+	case syntax.OpLt:
+		return a < b
+	case syntax.OpLe:
+		return a <= b
+	case syntax.OpGt:
+		return a > b
+	}
+	return a >= b
 }
 
 // compareInts is a comparison of two ints.
@@ -1139,28 +1164,40 @@ func (in *Interp) intBinary(e *syntax.BinaryExpr, ln int64, lv Value, rn int64, 
 		}
 		return n, nil, false, nil
 	}
+	if isFloatLane(lv) && isFloatLane(rv) {
+		// applyBinary's float arithmetic, unboxed (ADR 0154 tier 2).
+		l, r := floatOf(ln), floatOf(rn)
+		if (e.Op == syntax.OpDiv || e.Op == syntax.OpMod) && r == 0 {
+			return 0, nil, false, Faultf("division by zero")
+		}
+		f, ok := floatArith(e.Op, l, r)
+		if !ok {
+			return 0, nil, false, Faultf("float overflow at %s: %s %s %s is beyond float's range", e.Start, Float(l), e.Op, Float(r))
+		}
+		return floatBits(f), floatMark, false, nil
+	}
 	v, _, fault := in.applyBinary(e, boxed(ln, lv), boxed(rn, rv))
 	if fault != nil {
 		return 0, nil, false, fault
 	}
-	if n, ok := v.(Int); ok {
-		return int64(n), nil, false, nil
-	}
-	return 0, v, false, nil
+	n, v := lane(v)
+	return n, v, false, nil
 }
 
-// An intLeaf is an operand that is a local or an int constant.
+// An intLeaf is an operand that is a local or a number constant.
 type intLeaf struct {
 	name    string
 	at      int
 	c       int64
 	isConst bool
+	// isFloat says the constant c holds a float's bits.
+	isFloat bool
 }
 
 func intLeafOf(e syntax.Expr, r *resolver) (intLeaf, bool) {
 	if v, ok := constValue(e); ok {
-		n, isInt := v.(Int)
-		return intLeaf{c: int64(n), isConst: true}, isInt
+		n, lv := lane(v)
+		return intLeaf{c: n, isConst: true, isFloat: isFloatLane(lv)}, lv == nil || isFloatLane(lv)
 	}
 	if id, ok := e.(*syntax.Ident); ok && id.Name != "None" && id.Name != "true" && id.Name != "false" {
 		return intLeaf{name: id.Name, at: r.slotOf(id.Name)}, true
@@ -1168,37 +1205,121 @@ func intLeafOf(e syntax.Expr, r *resolver) (intLeaf, bool) {
 	return intLeaf{}, false
 }
 
-// read is the leaf's int, or false when it isn't a bound int.
-func (l *intLeaf) read(env *Env) (int64, bool) {
+// read is the leaf's number as a cint gives one, an int (v nil) or a
+// float (v floatMark), or false when it isn't a bound number.
+func (l *intLeaf) read(env *Env) (int64, Value, bool) {
 	if l.isConst {
-		return l.c, true
+		if l.isFloat {
+			return l.c, floatMark, true
+		}
+		return l.c, nil, true
 	}
 	// Env.local, written out: this is the hottest read there is.
+	if uint(l.at) < uint(len(env.slots)) {
+		b := &env.slots[l.at]
+		if b.isInt {
+			return b.n, nil, true
+		}
+		if b.isFloat {
+			return b.n, floatMark, true
+		}
+		if b.v != nil {
+			return leafLane(b.v)
+		}
+	}
+	b := env.unbound(l.at, l.name)
+	if b == nil {
+		return 0, nil, false
+	}
+	if b.isInt {
+		return b.n, nil, true
+	}
+	if b.isFloat {
+		return b.n, floatMark, true
+	}
+	return leafLane(b.v)
+}
+
+// readInt is the leaf's int, or false when it isn't a bound int: read's
+// int case alone, tried first, so int arithmetic pays nothing for floats.
+func (l *intLeaf) readInt(env *Env) (int64, bool) {
+	if l.isConst {
+		return l.c, !l.isFloat
+	}
 	if uint(l.at) < uint(len(env.slots)) {
 		if b := &env.slots[l.at]; b.isInt {
 			return b.n, true
 		} else if b.v != nil {
 			n, ok := b.v.(Int)
 			return int64(n), ok
+		} else if b.isFloat {
+			return 0, false
 		}
 	}
 	b := env.unbound(l.at, l.name)
-	if b == nil {
+	if b == nil || !b.isInt {
+		if b != nil {
+			n, ok := b.v.(Int)
+			return int64(n), ok
+		}
 		return 0, false
 	}
-	if b.isInt {
-		return b.n, true
+	return b.n, true
+}
+
+// leafLane is a bound value as a leaf reads it.
+func leafLane(v Value) (int64, Value, bool) {
+	switch x := v.(type) {
+	case Int:
+		return int64(x), nil, true
+	case Float:
+		return floatBits(float64(x)), floatMark, true
 	}
-	n, ok := b.v.(Int)
-	return int64(n), ok
+	return 0, nil, false
+}
+
+// isFloatLane is whether a cint's value says it produced a float.
+func isFloatLane(v Value) bool {
+	_, ok := v.(floatMarkValue)
+	return ok
 }
 
 // boxed is a cint's result as a Value.
 func boxed(n int64, v Value) Value {
-	if v != nil {
-		return v
+	switch v.(type) {
+	case nil:
+		return intValue(n)
+	case floatMarkValue:
+		return Float(floatOf(n))
 	}
-	return intValue(n)
+	return v
+}
+
+// floatMark, as a cint's value, says n holds a float's bits rather than an
+// int: a float that isn't boxed until it leaves for something that takes
+// a Value (ADR 0154 tier 2). It is never a value a program sees: boxed and
+// binding.setLane turn it into a Float.
+var floatMark Value = floatMarkValue{}
+
+type floatMarkValue struct{}
+
+func (floatMarkValue) isValue()       {}
+func (floatMarkValue) String() string { return "<float lane>" }
+
+// floatBits and floatOf move a float into and out of a cint's n.
+func floatBits(f float64) int64 { return int64(math.Float64bits(f)) }
+func floatOf(n int64) float64   { return math.Float64frombits(uint64(n)) }
+
+// lane is v in a cint's terms: an int or a float unboxed, anything else
+// as itself.
+func lane(v Value) (int64, Value) {
+	switch x := v.(type) {
+	case Int:
+		return int64(x), nil
+	case Float:
+		return floatBits(float64(x)), floatMark
+	}
+	return 0, v
 }
 
 // Boxing an int above 255 into a Value allocates, so the ints programs
@@ -1234,7 +1355,8 @@ func compileInt(e syntax.Expr, r *resolver) cint {
 			c := int64(n)
 			return func(*Interp, context.Context, *Env) (int64, Value, bool, *Fault) { return c, nil, false, nil }
 		}
-		return func(*Interp, context.Context, *Env) (int64, Value, bool, *Fault) { return 0, v, false, nil }
+		n, lv := lane(v)
+		return func(*Interp, context.Context, *Env) (int64, Value, bool, *Fault) { return n, lv, false, nil }
 	}
 	switch e := e.(type) {
 	case *syntax.Ident:
@@ -1246,15 +1368,20 @@ func compileInt(e syntax.Expr, r *resolver) cint {
 			b := env.local(at, name)
 			if b == nil {
 				v, earlyReturn, fault := in.evalExpr(ctx, e, env)
-				return 0, v, earlyReturn, fault
+				if fault != nil || earlyReturn {
+					return 0, v, earlyReturn, fault
+				}
+				n, v := lane(v)
+				return n, v, false, nil
 			}
 			if b.isInt {
 				return b.n, nil, false, nil
 			}
-			if n, ok := b.v.(Int); ok {
-				return int64(n), nil, false, nil
+			if b.isFloat {
+				return b.n, floatMark, false, nil
 			}
-			return 0, b.v, false, nil
+			n, v := lane(b.v)
+			return n, v, false, nil
 		}
 	case *syntax.ParenExpr:
 		return compileInt(e.Inner, r)
@@ -1280,20 +1407,23 @@ func compileInt(e syntax.Expr, r *resolver) cint {
 				// `sum + i % 7`: the left operand read here, the right
 				// through its closure.
 				return func(in *Interp, ctx context.Context, env *Env) (int64, Value, bool, *Fault) {
-					ln, lok := l.read(env)
+					ln, lok := l.readInt(env)
+					var lv Value
 					if !lok {
-						return general(in, ctx, env)
+						if ln, lv, lok = l.read(env); !lok {
+							return general(in, ctx, env)
+						}
 					}
 					rn, rv, earlyReturn, fault := right(in, ctx, env)
 					if fault != nil || earlyReturn {
 						return 0, rv, earlyReturn, fault
 					}
-					if rv == nil && (rn != 0 || !divides) {
+					if lv == nil && rv == nil && (rn != 0 || !divides) {
 						if n, ok := intArith(e.Op, ln, rn); ok {
 							return n, nil, false, nil
 						}
 					}
-					return in.intBinary(e, ln, nil, rn, rv)
+					return in.intBinary(e, ln, lv, rn, rv)
 				}
 			}
 			if !rok {
@@ -1307,13 +1437,16 @@ func compileInt(e syntax.Expr, r *resolver) cint {
 					if fault != nil || earlyReturn {
 						return 0, lv, earlyReturn, fault
 					}
-					if rn, rok := r.read(env); lv == nil && rok {
+					if rn, rok := r.readInt(env); lv == nil && rok {
 						if rn != 0 || !divides {
 							if n, ok := intArith(e.Op, ln, rn); ok {
 								return n, nil, false, nil
 							}
 						}
 						return in.intBinary(e, ln, nil, rn, nil)
+					}
+					if rn, rv, rok := r.read(env); rok {
+						return in.intBinary(e, ln, lv, rn, rv)
 					}
 					rn, rv, earlyReturn, fault := right(in, ctx, env)
 					if fault != nil || earlyReturn {
@@ -1326,15 +1459,20 @@ func compileInt(e syntax.Expr, r *resolver) cint {
 			// than through a closure each; general handles anything that
 			// isn't an int.
 			return func(in *Interp, ctx context.Context, env *Env) (int64, Value, bool, *Fault) {
-				ln, lok := l.read(env)
-				rn, rok := r.read(env)
-				if lok && rok {
-					if rn != 0 || !divides {
-						if n, ok := intArith(e.Op, ln, rn); ok {
-							return n, nil, false, nil
+				if ln, lok := l.readInt(env); lok {
+					if rn, rok := r.readInt(env); rok {
+						if rn != 0 || !divides {
+							if n, ok := intArith(e.Op, ln, rn); ok {
+								return n, nil, false, nil
+							}
 						}
+						return in.intBinary(e, ln, nil, rn, nil)
 					}
-					return in.intBinary(e, ln, nil, rn, nil)
+				}
+				ln, lv, lok := l.read(env)
+				rn, rv, rok := r.read(env)
+				if lok && rok {
+					return in.intBinary(e, ln, lv, rn, rv)
 				}
 				return general(in, ctx, env)
 			}
@@ -1346,9 +1484,7 @@ func compileInt(e syntax.Expr, r *resolver) cint {
 		if fault != nil || earlyReturn {
 			return 0, v, earlyReturn, fault
 		}
-		if n, ok := v.(Int); ok {
-			return int64(n), nil, false, nil
-		}
-		return 0, v, false, nil
+		n, v := lane(v)
+		return n, v, false, nil
 	}
 }

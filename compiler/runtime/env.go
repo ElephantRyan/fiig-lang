@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"fmt"
+	"math"
 	"os"
 )
 
@@ -43,27 +44,44 @@ type Env struct {
 
 // binding is one name in a scope. reassignable marks one declared with a
 // type (ADR 0053). Compiled code stores an int unboxed, in n with isInt
-// set and v nil, so arithmetic on locals never boxes (ADR 0115 §3).
+// set and v nil, so arithmetic on locals never boxes (ADR 0115 §3), and a
+// float the same way, its bits in n with isFloat set (ADR 0154 tier 2).
 type binding struct {
 	name         string
 	v            Value
 	n            int64
 	isInt        bool
+	isFloat      bool
 	reassignable bool
 }
 
-// value is b's value, boxed if it is held as an int.
+// value is b's value, boxed if it is held as an int or a float.
 func (b *binding) value() Value {
 	if b.isInt {
 		return intValue(b.n)
 	}
+	if b.isFloat {
+		return Float(math.Float64frombits(uint64(b.n)))
+	}
 	return b.v
+}
+
+// setLane stores what a cint produced: an int or a float unboxed, or v.
+func (b *binding) setLane(n int64, v Value) {
+	switch v.(type) {
+	case nil:
+		b.v, b.n, b.isInt, b.isFloat = nil, n, true, false
+	case floatMarkValue:
+		b.v, b.n, b.isInt, b.isFloat = nil, n, false, true
+	default:
+		b.v, b.n, b.isInt, b.isFloat = v, 0, false, false
+	}
 }
 
 // bound is whether b holds a value: a slot is empty until its name is
 // bound, and emptied again when its scope is entered again.
 func (b *binding) bound() bool {
-	return b.v != nil || b.isInt
+	return b.v != nil || b.isInt || b.isFloat
 }
 
 // scopeNames is the names a compiled scope binds and the slot of each.
@@ -155,7 +173,7 @@ func (e *Env) reset() {
 // enough to inline, so a bound slot costs no call.
 func (e *Env) local(i int, name string) *binding {
 	if uint(i) < uint(len(e.slots)) {
-		if b := &e.slots[i]; b.v != nil || b.isInt {
+		if b := &e.slots[i]; b.v != nil || b.isInt || b.isFloat {
 			return b
 		}
 	}
@@ -317,6 +335,6 @@ func (e *Env) Reassign(name string, v Value) bool {
 	if b == nil || !b.reassignable {
 		return false
 	}
-	b.v, b.n, b.isInt = v, 0, false
+	b.setLane(0, v)
 	return true
 }

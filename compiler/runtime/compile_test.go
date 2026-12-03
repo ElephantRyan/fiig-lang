@@ -417,6 +417,35 @@ func TestCompiledBodiesMatchTheTreeWalk(t *testing.T) {
 		{"HttpResponse", []string{`rule f(n: int) -> List<HttpResponse<string>> {
     return [HttpResponse(status: 200 + n, body: "n ${n}"), HttpResponse(201)];
 }`}, "f", map[string]Value{"n": Int(4)}},
+		// ADR 0154 tier 2: floats in slots, unboxed.
+		{"floats unboxed", []string{`rule f(x: float, y: float, xs: List<float>) -> List<string> {
+    sum: float = 0.0;
+    big: float = 1.0;
+    for (v in xs) {
+        sum = sum + v * v - y / 4.0;
+        big = big * v;
+    }
+    half = sum / 2.0;
+    neg = 0.0 - half;
+    zero = 0.0 * neg;
+    return ["${sum}", "${half}", "${neg}", "${zero}", "${big}", "${sum < half}", "${x > y}", "${x <= 1.5}",
+        "${x % 1.0}", "${sum + 1.5}", "${2.5 * x}"];
+}`}, "f", map[string]Value{"x": Float(1.5), "y": Float(0.5), "xs": List{Elems: []Value{Float(1.25), Float(-2), Float(3.5)}}}},
+		{"a float that overflows", []string{`rule f(x: float) -> float {
+    y: float = x;
+    i: int = 0;
+    while (i < 3) {
+        y = y * y;
+        i = i + 1;
+    }
+    return y;
+}`}, "f", map[string]Value{"x": Float(1e200)}},
+		{"a float divided by zero", []string{`rule f(x: float, z: float) -> float {
+    return x / (z - z);
+}`}, "f", map[string]Value{"x": Float(1), "z": Float(2)}},
+		{"a float local divided by a zero local", []string{`rule f(x: float, z: float) -> float {
+    return x % z;
+}`}, "f", map[string]Value{"x": Float(1), "z": Float(0)}},
 		// ADR 0154 tier 1: nodes compiled since ADR 0115.
 		{"unary minus", []string{`rule f(a: int, x: float) -> List<string> {
     return ["${-a}", "${-(a + 1)}", "${-x}", "${-(-a)}"];

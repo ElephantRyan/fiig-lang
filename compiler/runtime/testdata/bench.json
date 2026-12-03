@@ -3,11 +3,11 @@
   "bytes": 5,
   "calls": 368933,
   "enums": 200007,
-  "floats": 1999004,
+  "floats": 6,
   "forms": 11852,
   "json": 3549,
   "murmur2": 1351325,
-  "parse": 110003,
+  "parse": 110002,
   "records": 50005,
   "while": 5
 }
