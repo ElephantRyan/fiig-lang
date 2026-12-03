@@ -18,6 +18,15 @@ func (in *Interp) evalRetry(ctx context.Context, e *syntax.RetryExpr, env *Env) 
 	if fault != nil || earlyReturn {
 		return attemptsVal, earlyReturn, fault
 	}
+	return in.retryWith(ctx, attemptsVal, func() (Value, bool, *Fault) {
+		return in.runProducingBody(ctx, e.Body, env)
+	})
+}
+
+// retryWith is evalRetry once its attempts are evaluated, with body
+// running one attempt: the tree walk's, or compiled code's (ADR 0154
+// tier 1).
+func (in *Interp) retryWith(ctx context.Context, attemptsVal Value, body func() (Value, bool, *Fault)) (Value, bool, *Fault) {
 	n, ok := attemptsVal.(Int)
 	if !ok {
 		return nil, false, Faultf("retry attempts must be an int (got %s)", attemptsVal)
@@ -31,7 +40,7 @@ func (in *Interp) evalRetry(ctx context.Context, e *syntax.RetryExpr, env *Env) 
 		if f := checkCancelled(ctx); f != nil {
 			return nil, false, f
 		}
-		val, earlyReturn, fault := in.runProducingBody(ctx, e.Body, env)
+		val, earlyReturn, fault := body()
 		if fault != nil {
 			return nil, false, fault
 		}

@@ -83,6 +83,14 @@ func currentTx(ctx context.Context) (Tx, bool) {
 // arguments returns, rolls the database back to the savepoint first. A
 // fault does nothing here: the transaction rolls back whole.
 func (in *Interp) evalSavepoint(ctx context.Context, e *syntax.SavepointExpr, env *Env) (Value, bool, *Fault) {
+	return savepointWith(ctx, e, func(ctx context.Context) (Value, bool, *Fault) {
+		return in.evalExpr(ctx, e.Call, env)
+	})
+}
+
+// savepointWith is evalSavepoint with call making the call: the tree
+// walk's, or compiled code's (ADR 0154 tier 1).
+func savepointWith(ctx context.Context, e *syntax.SavepointExpr, call func(context.Context) (Value, bool, *Fault)) (Value, bool, *Fault) {
 	tx, ok := currentTx(ctx)
 	if !ok {
 		return nil, false, Faultf("savepoint at %s is outside a transaction block", e.Start)
@@ -91,7 +99,7 @@ func (in *Interp) evalSavepoint(ctx context.Context, e *syntax.SavepointExpr, en
 	if _, f := tx.Call(ctx, "execute", []Value{Str("SAVEPOINT " + name)}); f != nil {
 		return nil, false, f
 	}
-	v, earlyReturn, f := in.evalExpr(ctx, e.Call, env)
+	v, earlyReturn, f := call(ctx)
 	if f != nil {
 		return nil, false, f
 	}
@@ -129,6 +137,17 @@ func (in *Interp) evalSavepoint(ctx context.Context, e *syntax.SavepointExpr, en
 // nothing to do with that case; it only ever decides the fate of the one
 // transaction it itself opened.
 func (in *Interp) evalTransaction(ctx context.Context, s *syntax.TransactionStmt, env *Env, producingHere bool) (Value, bool, *Fault) {
+	return in.transactionWith(ctx, s, env, func(txCtx context.Context) (Value, bool, *Fault) {
+		return in.evalBlock(txCtx, s.Body, env.Child(), producingHere)
+	})
+}
+
+// A txBody runs a transaction block's body once, under txCtx: the tree
+// walk's, or compiled code's (ADR 0154 tier 1).
+type txBody func(txCtx context.Context) (Value, bool, *Fault)
+
+// transactionWith is evalTransaction with body running the block.
+func (in *Interp) transactionWith(ctx context.Context, s *syntax.TransactionStmt, env *Env, body txBody) (Value, bool, *Fault) {
 	provider, ok := in.Capabilities.LookupIn(ctx, s.Capability)
 	if !ok {
 		return nil, false, Faultf("no provider registered for capability %q", s.Capability)
@@ -143,7 +162,7 @@ func (in *Interp) evalTransaction(ctx context.Context, s *syntax.TransactionStmt
 	attempts := max(s.Attempts, 1)
 	saved := env.snapshot()
 	for attempt := int64(1); ; attempt++ {
-		val, returned, fault := in.runTransactionOnce(ctx, txProvider, s, env, producingHere)
+		val, returned, fault := in.runTransactionOnce(ctx, txProvider, s, body)
 		if fault == nil || !retryable(fault) || attempt >= attempts {
 			if fault != nil && attempts > 1 && retryable(fault) {
 				fault.Message = fmt.Sprintf("transaction %s gave up after %d attempts: %s", s.Capability, attempts, fault.Message)
@@ -166,13 +185,13 @@ func retryable(f *Fault) bool {
 
 // runTransactionOnce is one attempt: Begin, the block, then Commit or
 // Rollback by how it finished.
-func (in *Interp) runTransactionOnce(ctx context.Context, txProvider TransactionalProvider, s *syntax.TransactionStmt, env *Env, producingHere bool) (Value, bool, *Fault) {
+func (in *Interp) runTransactionOnce(ctx context.Context, txProvider TransactionalProvider, s *syntax.TransactionStmt, body txBody) (Value, bool, *Fault) {
 	tx, fault := txProvider.Begin(ctx, TxOptions{Isolation: s.Isolation, ReadOnly: s.ReadOnly})
 	if fault != nil {
 		return nil, false, fault
 	}
 	txCtx := withActiveTx(ctx, s.Capability, tx)
-	val, returned, blockFault := in.evalBlock(txCtx, s.Body, env.Child(), producingHere)
+	val, returned, blockFault := body(txCtx)
 	if blockFault != nil {
 		tx.Rollback() // best-effort: the original defect is what gets reported either way.
 		return nil, false, blockFault

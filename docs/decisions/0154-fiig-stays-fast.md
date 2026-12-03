@@ -382,6 +382,24 @@ orders. Against ea2ae27, with the same workload: 4.93 ms and 57,029
 allocations a run before, 2.95 ms and 11,852 after (-40%). The other
 workloads didn't change.
 
-Still falling back: `concurrent`, `retry`, `savepoint`, transactions,
-`expect`, `HttpResponse(...)`, a Database query the checker typed, and a
-`conflicts` call. The first four also run their bodies in the tree walk.
+### Tier 1, step 2, fourth part: transactions, `savepoint`, `retry`, `concurrent`
+
+A transaction block, a `savepoint` call, and a `retry` or `concurrent`
+body run compiled. As with the list forms, the tree walk and compiled
+code share the logic (`transactionWith`, `savepointWith`, `retryWith`,
+`concurrentWith`) and differ in how the body runs. A transaction rerun
+(ADR 0088 §4) restores reassignable locals from slots as from any
+scope.
+
+`concurrent` bodies run at once, in goroutines of their own, so each
+gets a copy of its call's slots and a scope of its own over them: a body
+reads the locals around it and binds its own, and the checker's R3 stops
+it writing one it shares, so no two goroutines write the same slot.
+
+No workload exercises these, and none of the existing ones changed
+against 6b2a700. What changes is that a transaction's block, which a
+real program's writes run in, no longer runs in the tree walk.
+
+Still falling back: `expect`, `HttpResponse(...)`, a Database query the
+checker typed, a `conflicts` call, and a test's `calls(...)`. None runs
+a body.

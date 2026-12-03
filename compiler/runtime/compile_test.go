@@ -399,6 +399,21 @@ func TestCompiledBodiesMatchTheTreeWalk(t *testing.T) {
     b: Result<Item, JsonError> = json.decode(bad);
     return ["${a}", "${b}", "${json.encode(Item(sku: "x", quantity: 2)).utf8()}"];
 }`}, "f", map[string]Value{"good": Bytes{B: []byte(`{"sku": "a", "quantity": 3}`)}, "bad": Bytes{B: []byte(`{"sku": 4}`)}}},
+		{"concurrent bodies", []string{`rule f(xs: List<int>, base: int) -> List<string> {
+    scale = base * 10;
+    batch: BatchResult<int, int, string> = concurrent(x in xs, limit: 3): {
+        doubled = x * 2 + scale;
+        if (doubled % 3 == 0) {
+            return Err("thirds ${doubled}");
+        }
+        return Ok(doubled);
+    };
+    out: List<string> = [];
+    for (key, outcome in batch) {
+        out = append(out, "${key}: ${outcome}");
+    }
+    return out;
+}`}, "f", map[string]Value{"xs": List{Elems: []Value{Int(1), Int(2), Int(3), Int(4), Int(5), Int(6), Int(7)}}, "base": Int(1)}},
 		// ADR 0154 tier 1: nodes compiled since ADR 0115.
 		{"unary minus", []string{`rule f(a: int, x: float) -> List<string> {
     return ["${-a}", "${-(a + 1)}", "${-x}", "${-(-a)}"];

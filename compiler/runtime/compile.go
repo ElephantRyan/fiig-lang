@@ -153,6 +153,8 @@ func compileStmt(s syntax.Stmt, producingHere bool, r *resolver) cstmt {
 		return compileFor(s, r)
 	case *syntax.MatchStmt:
 		return compileMatch(s, producingHere, r)
+	case *syntax.TransactionStmt:
+		return compileTransaction(s, producingHere, r)
 	case *syntax.ExpectStmt:
 		// `expect x is Pattern` binds the pattern's names in this scope.
 		if s.Pattern != nil {
@@ -555,6 +557,21 @@ func compileExpr(e syntax.Expr, r *resolver) cexpr {
 		return compileMapLit(e, r)
 	case *syntax.ListForm:
 		return compileListForm(e, r)
+	case *syntax.RetryExpr:
+		if c := compileRetry(e, r); c != nil {
+			return c
+		}
+	case *syntax.ConcurrentExpr:
+		if c := compileConcurrent(e, r); c != nil {
+			return c
+		}
+	case *syntax.SavepointExpr:
+		call := compileExpr(e.Call, r)
+		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+			return savepointWith(ctx, e, func(ctx context.Context) (Value, bool, *Fault) {
+				return call(in, ctx, env)
+			})
+		}
 	case *syntax.SortedExpr:
 		return compileSorted(e, r)
 	case *syntax.BytesLit:
@@ -826,6 +843,77 @@ func compileMatchValue(s *syntax.MatchStmt, r *resolver) cexpr {
 			return nil, false, Faultf("a match arm used as a value ended without a value")
 		}
 		return nil, false, Faultf("no match arm matched %s", v)
+	}
+}
+
+// compileTransaction is evalTransaction with its block compiled: a rerun
+// restores the reassignable locals from slots as from any scope.
+func compileTransaction(s *syntax.TransactionStmt, producingHere bool, r *resolver) cstmt {
+	block := compileBlock(s.Body, producingHere, r)
+	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+		return in.transactionWith(ctx, s, env, func(txCtx context.Context) (Value, bool, *Fault) {
+			return block.in(in, txCtx, env)
+		})
+	}
+}
+
+// compileProducingBody is runProducingBody's body compiled, or nil for
+// one this doesn't compile.
+func compileProducingBody(body syntax.Body, r *resolver) cexpr {
+	switch body := body.(type) {
+	case syntax.ExprBody:
+		return compileExpr(body.Expr, r)
+	case *syntax.Block:
+		block := compileBlock(body, true, r)
+		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+			return block.in(in, ctx, env)
+		}
+	}
+	return nil
+}
+
+// compileRetry is evalRetry with its attempts and body compiled.
+func compileRetry(e *syntax.RetryExpr, r *resolver) cexpr {
+	attempts := compileExpr(e.Attempts, r)
+	body := compileProducingBody(e.Body, r)
+	if body == nil {
+		return nil
+	}
+	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+		n, earlyReturn, fault := attempts(in, ctx, env)
+		if fault != nil || earlyReturn {
+			return n, earlyReturn, fault
+		}
+		return in.retryWith(ctx, n, func() (Value, bool, *Fault) {
+			return body(in, ctx, env)
+		})
+	}
+}
+
+// compileConcurrent is evalConcurrent with its iterable and body compiled.
+// The bodies run at once, each in a goroutine of its own, so each gets a
+// copy of the call's slots: a body reads the locals around it and binds
+// its own, and never writes one it shares (the checker's R3).
+func compileConcurrent(e *syntax.ConcurrentExpr, r *resolver) cexpr {
+	iterable := compileExpr(e.Iterable, r)
+	names := r.open()
+	slot := r.declare(e.Var, false)
+	body := compileProducingBody(e.Body, r)
+	r.close()
+	if body == nil {
+		return nil
+	}
+	name := e.Var
+	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+		return in.concurrentWith(ctx, e, env, func(ctx context.Context) (Value, bool, *Fault) {
+			return iterable(in, ctx, env)
+		}, func(ctx context.Context, key Value) (Value, *Fault) {
+			slots := make([]binding, len(env.slots))
+			copy(slots, env.slots)
+			slots[slot] = binding{name: name, v: key}
+			v, _, fault := body(in, ctx, &Env{parent: env, slots: slots, names: names})
+			return v, fault
+		})
 	}
 }
 

@@ -30,17 +30,34 @@ import (
 // actually calls gets its own nested span the ordinary way, with no extra
 // plumbing needed for the fan-out to show up in the trace.
 func (in *Interp) evalConcurrent(ctx context.Context, e *syntax.ConcurrentExpr, env *Env) (Value, bool, *Fault) {
+	return in.concurrentWith(ctx, e, env, func(ctx context.Context) (Value, bool, *Fault) {
+		return in.evalExpr(ctx, e.Iterable, env)
+	}, func(ctx context.Context, key Value) (Value, *Fault) {
+		bodyEnv := env.Child()
+		bodyEnv.Bind(e.Var, key)
+		val, _, fault := in.runProducingBody(ctx, e.Body, bodyEnv)
+		return val, fault
+	})
+}
+
+// A concurrentJob runs a concurrent body for one key, in a goroutine of
+// its own: the tree walk's, or compiled code's (ADR 0154 tier 1).
+type concurrentJob func(ctx context.Context, key Value) (Value, *Fault)
+
+// concurrentWith is evalConcurrent with iterable evaluating the iterable
+// and job running the body.
+func (in *Interp) concurrentWith(ctx context.Context, e *syntax.ConcurrentExpr, env *Env, iterable func(context.Context) (Value, bool, *Fault), job concurrentJob) (Value, bool, *Fault) {
 	if !in.tracing(SpanConcurrent) {
-		return in.evalConcurrentBody(ctx, e, env)
+		return in.evalConcurrentBody(ctx, e, env, iterable, job)
 	}
 	spanCtx, span := in.startSpan(ctx, "concurrent("+e.Var+")", SpanConcurrent)
-	val, earlyReturn, fault := in.evalConcurrentBody(spanCtx, e, env)
+	val, earlyReturn, fault := in.evalConcurrentBody(spanCtx, e, env, iterable, job)
 	in.finishSpan(spanCtx, span, val, fault)
 	return val, earlyReturn, fault
 }
 
-func (in *Interp) evalConcurrentBody(ctx context.Context, e *syntax.ConcurrentExpr, env *Env) (Value, bool, *Fault) {
-	iterVal, earlyReturn, fault := in.evalExpr(ctx, e.Iterable, env)
+func (in *Interp) evalConcurrentBody(ctx context.Context, e *syntax.ConcurrentExpr, env *Env, iterable func(context.Context) (Value, bool, *Fault), job concurrentJob) (Value, bool, *Fault) {
+	iterVal, earlyReturn, fault := iterable(ctx)
 	if fault != nil || earlyReturn {
 		return iterVal, earlyReturn, fault
 	}
@@ -90,9 +107,7 @@ func (in *Interp) evalConcurrentBody(ctx context.Context, e *syntax.ConcurrentEx
 					results <- jobResult{index: idx, fault: f}
 					continue
 				}
-				bodyEnv := env.Child()
-				bodyEnv.Bind(e.Var, key)
-				val, _, bodyFault := in.runProducingBody(runCtx, e.Body, bodyEnv)
+				val, bodyFault := job(runCtx, key)
 				if bodyFault != nil {
 					results <- jobResult{index: idx, fault: bodyFault}
 					cancel()
