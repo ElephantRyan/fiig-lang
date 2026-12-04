@@ -7,6 +7,17 @@ fiig is alpha: a release may break programs. Breaking changes are batched,
 so a program migrates once per release, and each is listed under
 **Breaking** with what to change. `fiig fmt -w` makes the changes it can.
 
+## v0.1.0-alpha.4.2.2 (unreleased)
+
+### Fixed
+
+- **A program can't call a database driver** (Q5, ADR 0082 §3 amended).
+  Q1 keeps SQL text a literal for `Database`, but a driver such as
+  `com.degeneratedevelopment.postgres`'s `Postgres` takes its SQL as a
+  plain `string`, so `Postgres.execute(on, "... ${name}", values)` built a
+  query from a value and passed `fiig check`. Only the runtime's
+  connection pool calls a driver; a program uses `Database`.
+
 ## v0.1.0-alpha.4.2.1 (2026-12-03)
 
 ### Fixed

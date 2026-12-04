@@ -239,3 +239,47 @@ func TestTransactionRetryAndIsolationCheck(t *testing.T) {
     return 1;
 }`, gw), "", "at least 1")
 }
+
+// Q5: a database driver's execute takes SQL as a plain string, so a
+// program that called one would skip Q1. Only the runtime's pool calls a
+// driver, through the group or through a value of its interface, while the
+// driver's own package may call itself.
+func TestCallingADatabaseDriverIsQ5(t *testing.T) {
+	sql, diags := BuildPackage(parseAll(t,
+		"interface SqlDriver {\n    run(sql: string) -> int;\n}",
+	), nil)
+	if len(diags) > 0 {
+		t.Fatalf("fiig.sql: %+v", diags)
+	}
+	sql.Path = "fiig.sql"
+	deps := types.Packages{"fiig.sql": sql}
+	driver, diags := BuildPackage(parseAll(t,
+		"use fiig.sql as db;\n\ncapability FakeDriver provides db.SqlDriver {\n    gateway run(sql: string) -> int requires Socket {\n        return 0;\n    }\n}",
+		"activity runTwice(sql: string) -> int {\n    FakeDriver.run(sql);\n    return FakeDriver.run(sql);\n}",
+	), deps)
+	if len(diags) > 0 {
+		t.Fatalf("driver: %+v", diags)
+	}
+	driver.Path = "t.driver"
+	if errs := types.BindProvides("t.driver", driver, deps, map[string]string{"fiig.sql.SqlDriver": "FakeDriver"}); len(errs) > 0 {
+		t.Fatalf("provides: %v", errs)
+	}
+	ownSources := map[string]string{
+		"src/FakeDriver.fiig": "use fiig.sql as db;\n\ncapability FakeDriver provides db.SqlDriver {\n    gateway run(sql: string) -> int requires Socket {\n        return 0;\n    }\n}\n",
+		"src/RunTwice.fiig":   "activity runTwice(sql: string) -> int {\n    FakeDriver.run(sql);\n    return FakeDriver.run(sql);\n}\n",
+	}
+	if diags, _ := CheckSources(ownSources, deps, "t.driver", map[string]string{"fiig.sql.SqlDriver": "FakeDriver"}); len(diags) > 0 {
+		t.Errorf("the driver's own package: %+v", diags)
+	}
+
+	packages := types.Packages{"fiig.sql": sql, "t.driver": driver}
+	for _, tc := range []struct{ name, src string }{
+		{"through the group", "use t.driver.FakeDriver;\n\ngateway drop(name: string) -> int requires FakeDriver {\n    return FakeDriver.run(\"DELETE FROM item WHERE name = '${name}'\");\n}\n"},
+		{"through its interface", "use fiig.sql as db;\nuse t.driver.FakeDriver;\n\nactivity drop(name: string) -> int {\n    Driver: db.SqlDriver = FakeDriver;\n    return Driver.run(\"DELETE FROM item WHERE name = '${name}'\");\n}\n"},
+	} {
+		diags, _ := CheckSources(map[string]string{"src/Drop.fiig": tc.src}, packages, "t.app", nil)
+		if len(diags) != 1 || diags[0].Rule != "Q5" || !strings.Contains(diags[0].Msg, "use Database") {
+			t.Errorf("%s: diags = %+v, want one Q5", tc.name, diags)
+		}
+	}
+}

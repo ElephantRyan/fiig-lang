@@ -145,6 +145,15 @@ Postgres `= ANY($1)`); the others have none in the alpha (open question
 1). Placeholders (`?`, `$1`) are the driver's, so the checker does not
 count them against the arguments.
 
+*Amended 2026-12-03 (v0.1.0-alpha.4.2.2): Q1 held only for `Database`. A
+driver written in fiig (ADR 0084) takes its SQL as a plain `string`, so a
+program that required a driver, `Postgres.execute(on, "... ${name}",
+values)`, skipped Q1 and passed `fiig check`. Q5 closes that: outside its
+own package, a capability group that provides fiig.sql's `SqlDriver` or
+`SqlConnectionDriver` may not be called, through the group or through a
+value of either interface. Only the runtime's connection pool calls a
+driver, as ADR 0084 §1 already said.*
+
 ### 4. Q2: what may be bound
 
 After `sql`, every argument is a value to bind, by position; they can't

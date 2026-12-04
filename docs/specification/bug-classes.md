@@ -223,6 +223,7 @@ A `Secret` is a config value that must never be shown.
 | Q3 | A query's row type that SQL can't fill (§5): a model with a field one column can't hold (a list, a nested model, a union other than `T \| None`), or a `queryOne` read as two types beside `None`, or a model with two fields that would read one column, since a column matches a field ignoring case and underscores (ADR 0094 §3: `userId` and `user_id`). A row's mismatch with the stored values is a fault at the query instead (§6-§8), since the checker doesn't know the schema | Attested — `database_error.fiig` (`readLedgers`); `TestDatabaseMisuse` |
 
 | Q4 | A literal `Database` query that doesn't fit the schema the program's migrations make: a table or column the schema lacks, or an ambiguous column. Found by `fiig check -schema`, which applies the migrations to an in-memory SQLite database and prepares each query (ADR 0131). SQL that SQLite can't prepare is counted and not reported, since it may be Postgres's | `libraries/sql`'s `TestACheckFindsWhatTheSchemaLacks` |
+| Q5 | A call to a database driver from outside its own package: an operation of a capability group that provides fiig.sql's `SqlDriver` or `SqlConnectionDriver` (ADR 0084), through the group or through a value of either interface. A driver takes its SQL as a plain `string`, so the call would skip Q1; only the runtime's connection pool calls one (ADR 0082 §3, amended 2026-12-03) | Attested — `compiler/checker`'s `TestCallingADatabaseDriverIsQ5` |
 
 ## O. Application errors (ADR 0132)
 

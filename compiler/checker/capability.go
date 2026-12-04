@@ -431,6 +431,9 @@ func (c *checker) callGroup(group *syntax.CapabilityDecl, scope *types.Package, 
 		return types.Unknown{}
 	}
 	name := via + "." + member
+	if scope != nil && providesSQLDriver(group, scope) {
+		c.report(start, "Q5", "%s is a database driver, which only the runtime's connection pool calls; use Database, whose SQL text is checked (Q1) and whose values are bound (ADR 0084 §1)", via)
+	}
 	if c.callerKind == kindGateway {
 		if c.inFake && c.requires == "" {
 			c.report(start, "P7", "this fake operation uses %s, so it says `requires %s` (ADR 0091 §4)", via, via)
@@ -443,6 +446,36 @@ func (c *checker) callGroup(group *syntax.CapabilityDecl, scope *types.Package, 
 	c.checkTransactionForGateway(gw, start)
 	c.checkArgs(gw.Params, scope, args, name, start, env)
 	return c.resolveIn(scope, gw.ReturnType)
+}
+
+// sqlDriverInterfaces are fiig.sql's driver contracts (ADR 0084 §1, §1a).
+// A driver's execute takes SQL text as a plain string, so a program that
+// called one would skip Q1; only the runtime's pool calls them (Q5).
+var sqlDriverInterfaces = []string{"SqlDriver", "SqlConnectionDriver"}
+
+// providesSQLDriver reports whether group, declared in scope, provides one
+// of fiig.sql's driver interfaces.
+func providesSQLDriver(group *syntax.CapabilityDecl, scope *types.Package) bool {
+	for _, iface := range group.Provides {
+		if isSQLDriverInterface(iface, scope.Dependencies["fiig.sql"]) {
+			return true
+		}
+	}
+	return false
+}
+
+// isSQLDriverInterface reports whether iface is one of sqlDriverInterfaces,
+// as declared in sql, fiig.sql's package (nil when it isn't loaded).
+func isSQLDriverInterface(iface *syntax.InterfaceDecl, sql *types.Package) bool {
+	if sql == nil {
+		return false
+	}
+	for _, name := range sqlDriverInterfaces {
+		if sql.Universe.Decls[name] == iface {
+			return true
+		}
+	}
+	return false
 }
 
 // callProvider checks `Provider.op(args)` on a value of an interface type:
@@ -469,6 +502,9 @@ func (c *checker) callProvider(iface *syntax.InterfaceDecl, via, member string, 
 		c.report(start, "P7", "this gateway requires %s, so it may not use provider %s; a gateway uses exactly the one capability it requires (ADR 0010)", c.requires, via)
 	}
 	scope := c.pkgOf(iface)
+	if scope != nil && scope.Path == "fiig.sql" && isSQLDriverInterface(iface, scope) {
+		c.report(start, "Q5", "%s is a database driver, which only the runtime's connection pool calls; use Database, whose SQL text is checked (Q1) and whose values are bound (ADR 0084 §1)", via)
+	}
 	c.checkArgs(m.Params, scope, args, via+"."+member, start, env)
 	return c.resolveIn(scope, m.ReturnType)
 }
