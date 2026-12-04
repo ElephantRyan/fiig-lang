@@ -1,6 +1,6 @@
 # ADR 0158: SQL Shaped by an Enum
 
-Status: Proposed (2026-12-03). Implemented 2026-12-03 on alpha.4.3.
+Status: Accepted (2026-12-03, by the owner). Implemented 2026-12-03 on alpha.4.3.
 Date: 2026-12-03
 Answers: ADR 0082 open question 1; improvement idea C2; Trace's
 anticipated admin sort and filter (M8).

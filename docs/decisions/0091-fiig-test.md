@@ -3,7 +3,7 @@
 Status: Accepted (2026-11-18). Implemented 2026-11-19 (ce9bc21). Amended by
 ADR 0102 (2026-11-20): §2: tests live in `test/`, which mirrors `src/`.
 Amended by ADR 0103 (2026-11-20): §1: a test may call a workflow.
-Amended by ADR 0157 (2026-12-03, Proposed): §4: a package's shared fakes, in
+Amended by ADR 0157 (2026-12-03): §4: a package's shared fakes, in
 its `Fakes.fiig`, apply to every test that doesn't fake the same target.
 Date: 2026-11-18
 Related: fiig-lang.md §3.2 (composition), §3.9 (files), Milestone 8 ("test

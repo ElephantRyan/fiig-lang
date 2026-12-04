@@ -1,6 +1,6 @@
 # ADR 0156: A Health Check Pings the Database
 
-Status: Proposed (2026-12-03). Implemented 2026-12-03 on alpha.4.3.
+Status: Accepted (2026-12-03, by the owner). Implemented 2026-12-03 on alpha.4.3.
 Date: 2026-12-03
 Amends: ADR 0082 §1 (Database's operations), ADR 0087 §2 (a lost
 connection is a fault).

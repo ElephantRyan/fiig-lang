@@ -1,7 +1,7 @@
 # ADR 0087: Database Conflicts a Program Handles
 
 Status: Accepted and implemented (2026-11-17; see Implementation notes).
-Amended by ADR 0156 (2026-12-03, Proposed): §2: `Database.ping()` is false,
+Amended by ADR 0156 (2026-12-03): §2: `Database.ping()` is false,
 not a fault, when the database doesn't answer.
 Date: 2026-11-17
 Related: ADR 0015 (implicit transaction binding), ADR 0025 (`libraries/sql`),

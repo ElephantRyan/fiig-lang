@@ -1,6 +1,6 @@
 # ADR 0157: Shared Fakes
 
-Status: Proposed (2026-12-03). Implemented 2026-12-03 on alpha.4.3.
+Status: Accepted (2026-12-03, by the owner). Implemented 2026-12-03 on alpha.4.3.
 Date: 2026-12-03
 Amends: ADR 0091 §4 (a fake is a test's own), ADR 0102 §3 (a test file
 mirrors a source file).

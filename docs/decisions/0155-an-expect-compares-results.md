@@ -1,6 +1,6 @@
 # ADR 0155: An `expect` Compares Results
 
-Status: Proposed (2026-12-03). Implemented 2026-12-03 on alpha.4.3.
+Status: Accepted (2026-12-03, by the owner). Implemented 2026-12-03 on alpha.4.3.
 Date: 2026-12-03
 Amends: ADR 0052 §2.1 (a `Result` is not comparable).
 Answers: Trace GAPS G4.

@@ -126,7 +126,7 @@ the checker for a file that didn't parse is a small follow-up.
 **Status (2026-11-21): C1 is done (ADR 0131, accepted 2026-11-25):** `fiig check -schema`.
 It found 0 problems in abs-recommendations' 19 queries, and both of two
 mistakes put into a copy, which plain `fiig check` passes. It leaves Postgres-only
-SQL unchecked, with a note. C2 is done (ADR 0158, Proposed, 2026-12-03): an
+SQL unchecked, with a note. C2 is done (ADR 0158, accepted 2026-12-03): an
 enum's string header field may be spliced, and `-schema` prepares every text.
 
 ### D. Security
