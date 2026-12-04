@@ -92,7 +92,7 @@ func TestTestBugClasses(t *testing.T) {
 		{"expect takes a bool, and is a pattern that fits", map[string]string{"tests/t3.fiig": `test t3 {
     expect 1;
     expect double(1) is Ok(x);
-    expect pay("a") is Some(x);
+    expect pay("a") is None;
     expect pay("a") is Err(None);
 }
 `}, "T3", 4},

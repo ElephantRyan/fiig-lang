@@ -42,6 +42,12 @@ so a program migrates once per release, and each is listed under
   `kafka`, `redis` and `s3` (ADR 0152; Trace G2).
 - **A test that reads an unfaked optional config says how to read None**:
   `fake C { field: None; }`, or a line `NAME=` in the `-env-file` (Trace G6).
+- **A pattern that names something it can never match is an error**: a
+  pattern names `Ok`, `Err`, or an enum's variant, but `Loan(_, _)` naming a
+  model, `Level.Middle` naming a variant `Level` lacks, or `Some(x)` passed
+  `fiig check` and then never matched (Trace G7). A model is bound whole
+  with a name and its fields read: `expect lent.loan is loan;` then
+  `loan.holder`.
 - **P4 says how to reach another package's gateway**: put it in a
   capability group and call it as `Group.op(...)`, and that inside a
   `transaction` block it joins the caller's transaction. A transaction

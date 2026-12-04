@@ -652,6 +652,12 @@ qualifies a constructor by its error type, reusing the same qualified-name
 shape already used in construction (`CustomerError.NotFound(id)`) — this is
 why `pattern` uses `qualified-name` rather than a bare `identifier`.
 
+A pattern's `qualified-name` names `Ok`, `Err`, `None`, or an enum's
+variant, its own or another package's (`alias.Enum.Variant`); anything else
+is an error, since it could never match (Trace G7). A model has no pattern
+to take it apart: a bare name binds it whole, and its fields are read from
+that name (`loan -> loan.holder`).
+
 A literal pattern (ADR 0130) matches a value equal to it, by the rules of
 `==`. A match with a literal arm needs a catch-all arm for an `int` or a
 `string` subject (A9), and `true` and `false` cover a `bool`. `- 1 ->` after

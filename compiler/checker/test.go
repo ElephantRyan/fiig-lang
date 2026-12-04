@@ -379,7 +379,9 @@ func (c *checker) patternFits(p syntax.Pattern, t types.Type, env map[string]typ
 	var enumDecl *syntax.EnumDecl
 	switch len(path) {
 	case 1:
-		return false // no constructor but Ok and Err stands alone
+		// No constructor but Ok and Err stands alone; bindPattern says
+		// so, naming what was written (reportUnknownConstructor).
+		return true
 	case 2:
 		if decl, found := c.lookup(path[0]); found {
 			enumDecl, _ = decl.(*syntax.EnumDecl)
@@ -396,7 +398,7 @@ func (c *checker) patternFits(p syntax.Pattern, t types.Type, env map[string]typ
 		known = known || v.Name == variant
 	}
 	if !known {
-		return false
+		return true // bindPattern names the missing variant
 	}
 	members := []types.Type{t}
 	if u, ok := t.(types.Union); ok {

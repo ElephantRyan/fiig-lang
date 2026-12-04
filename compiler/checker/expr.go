@@ -1,6 +1,8 @@
 package checker
 
 import (
+	"strings"
+
 	"fiig-lang/compiler/capability"
 	"fiig-lang/compiler/lexer"
 	"fiig-lang/compiler/syntax"
@@ -997,6 +999,9 @@ func (c *checker) bindPattern(p syntax.Pattern, subject types.Type, env map[stri
 				c.refImportedVariant(p.Start, p.Path, enumDecl)
 			}
 		}
+		if len(p.Path) > 1 && !c.namesVariant(p.Path, env) {
+			c.reportUnknownConstructor(p.Start, p.Path, env)
+		}
 	case *syntax.ConstructorPattern:
 		c.bindConstructorPattern(p, subject, env)
 	case *syntax.LiteralPattern:
@@ -1147,10 +1152,98 @@ func (c *checker) bindConstructorPattern(p *syntax.ConstructorPattern, subject t
 			}
 		}
 	}
+	c.reportUnknownConstructor(p.Start, p.Path, env)
 	// Fallback: bind every sub-pattern to Unknown rather than leaving
 	// variables unbound, which would surface as a spurious "undefined
 	// name" later on.
 	for _, sub := range p.Args {
 		c.bindPattern(sub, types.Unknown{}, env)
 	}
+}
+
+// namesVariant reports whether path is `Enum.Variant` or
+// `alias.Enum.Variant` naming a variant that enum declares.
+func (c *checker) namesVariant(path []string, env map[string]types.Type) bool {
+	var enumDecl *syntax.EnumDecl
+	switch len(path) {
+	case 2:
+		if decl, found := c.lookup(path[0]); found {
+			enumDecl, _ = decl.(*syntax.EnumDecl)
+		}
+	case 3:
+		_, enumDecl, _ = c.importedEnumNamed(path[0], path[1], env)
+	}
+	if enumDecl == nil {
+		return false
+	}
+	for _, v := range enumDecl.Variants {
+		if v.Name == path[len(path)-1] {
+			return true
+		}
+	}
+	return false
+}
+
+// reportUnknownConstructor reports a pattern path, with parens or without,
+// that names neither Ok, Err, nor an enum's variant (grammar.md §5), which
+// would otherwise never match (Trace G7). A model has no positional form
+// to take apart: a bare name binds it whole. Another package's name stays
+// unreported when that package isn't loaded, as packageMember leaves it.
+func (c *checker) reportUnknownConstructor(start lexer.Pos, path []string, env map[string]types.Type) {
+	var decl syntax.Decl
+	found := false
+	switch len(path) {
+	case 1:
+		if path[0] == "Ok" || path[0] == "Err" {
+			return // against something not a Result: A1, A9 or T3 says so
+		}
+		decl, found = c.lookup(path[0])
+	case 2:
+		if d, ok := c.lookup(path[0]); ok {
+			if enumDecl, isEnum := d.(*syntax.EnumDecl); isEnum {
+				c.report(start, "", "%s has no variant %q", enumDecl.Name, path[1])
+				return
+			}
+			c.report(start, "", "%s is not an enum; a pattern names Ok, Err, or an enum's variant", path[0])
+			return
+		}
+		if _, isLocal := env[path[0]]; !isLocal {
+			if _, imported := c.aliases[path[0]]; imported {
+				pkg, loaded := c.imports[path[0]]
+				if !loaded {
+					return
+				}
+				decl, found = pkg.Universe.Lookup(path[1])
+			}
+		}
+	case 3:
+		if _, isLocal := env[path[0]]; isLocal {
+			break
+		}
+		if _, imported := c.aliases[path[0]]; !imported {
+			break
+		}
+		pkg, loaded := c.imports[path[0]]
+		if !loaded {
+			return
+		}
+		if d, ok := pkg.Universe.Lookup(path[1]); ok {
+			if enumDecl, isEnum := d.(*syntax.EnumDecl); isEnum {
+				c.report(start, "", "%s has no variant %q", enumDecl.Name, path[2])
+				return
+			}
+		}
+	}
+	name := strings.Join(path, ".")
+	if model, isModel := decl.(*syntax.ModelDecl); found && isModel {
+		bound := strings.ToLower(model.Name[:1]) + model.Name[1:]
+		read := bound
+		if fields := model.AllFields(); len(fields) > 0 {
+			read += "." + fields[0].Name
+		}
+		c.report(start, "", "%s is a model, and a pattern can't take a model apart; bind it whole with a name and read its fields: `%s -> %s` in a match, `expect value is %s;` in a test",
+			name, bound, read, bound)
+		return
+	}
+	c.report(start, "", "%s is not Ok, Err, or an enum's variant, so this pattern can never match", name)
 }
