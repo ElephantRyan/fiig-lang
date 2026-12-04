@@ -43,6 +43,9 @@ type testRun struct {
 	counts   map[*syntax.CapabilityDecl]map[string]int
 	config   map[*syntax.ConfigDecl]map[string]Value
 	failures []TestFailure
+	// fakeScopes is a shared fake's own file scope, where its operations
+	// run (ADR 0157); a test's own fakes run in scope.
+	fakeScopes map[*syntax.FakeDecl]scope
 	// stopped is set by a failed `is` that binds a name: the test ends
 	// there, and the fault that ends it isn't a failure of its own.
 	stopped bool
@@ -71,6 +74,8 @@ func (in *Interp) RunTest(ctx context.Context, t *syntax.TestDecl) []TestFailure
 		byName: map[string]*syntax.CapabilityDecl{},
 		counts: map[*syntax.CapabilityDecl]map[string]int{},
 		config: map[*syntax.ConfigDecl]map[string]Value{},
+
+		fakeScopes: map[*syntax.FakeDecl]scope{},
 	}
 	ctx = context.WithValue(ctx, testKey{}, run)
 	ctx = withScope(ctx, sc)
@@ -85,36 +90,57 @@ func (in *Interp) RunTest(ctx context.Context, t *syntax.TestDecl) []TestFailure
 	seed := h.Sum64()
 	_, hasClock := in.Capabilities.Lookup("Clock")
 	_, hasRandom := in.Capabilities.Lookup("Random")
-	for _, f := range t.Fakes {
+	// install binds one fake, resolved in fsc; shared says it is one of the
+	// package's shared fakes (ADR 0157), which the test's own fake of the
+	// same target replaces.
+	fakedClock, fakedRandom := false, false
+	install := func(f *syntax.FakeDecl, fsc scope, shared bool) *Fault {
 		switch f.TargetName() {
 		case "Clock":
+			if shared && fakedClock {
+				return nil
+			}
+			fakedClock = true
 			if v, fault := in.fakeInt(ctx, f, "now"); fault != nil {
-				return []TestFailure{{At: f.Start, Message: fault.String()}}
+				return fault
 			} else if v != nil {
 				clock = time.UnixMilli(*v).UTC()
 			}
 			hasClock = false
-			continue
+			return nil
 		case "Random":
+			if shared && fakedRandom {
+				return nil
+			}
+			fakedRandom = true
 			if v, fault := in.fakeInt(ctx, f, "seed"); fault != nil {
-				return []TestFailure{{At: f.Start, Message: fault.String()}}
+				return fault
 			} else if v != nil {
 				seed = uint64(*v)
 			}
 			hasRandom = false
-			continue
+			return nil
 		}
-		group, config := in.fakeTarget(sc, f.Target)
+		group, config := in.fakeTarget(fsc, f.Target)
 		switch {
 		case group != nil:
+			if _, own := run.fakes[group]; shared && own {
+				return nil
+			}
 			run.fakes[group] = f
 			run.byName[f.TargetName()] = group
+			if shared {
+				run.fakeScopes[f] = fsc
+			}
 		case config != nil:
+			if _, own := run.config[config]; shared && own {
+				return nil
+			}
 			values := map[string]Value{}
 			for _, a := range f.Values {
 				v, fault := in.EvalExpr(ctx, a.Value, NewEnv())
 				if fault != nil {
-					return []TestFailure{{At: f.Start, Message: fault.String()}}
+					return fault
 				}
 				if field, ok := config.Field(a.Name); ok && isSecretType(field.Type) {
 					if s, ok := v.(Str); ok {
@@ -124,6 +150,17 @@ func (in *Interp) RunTest(ctx context.Context, t *syntax.TestDecl) []TestFailure
 				values[a.Name] = v
 			}
 			run.config[config] = values
+		}
+		return nil
+	}
+	for _, f := range t.Fakes {
+		if fault := install(f, sc, false); fault != nil {
+			return []TestFailure{{At: f.Start, Message: fault.String()}}
+		}
+	}
+	for _, f := range t.Shared {
+		if fault := install(f, in.sharedFakeScope(f), true); fault != nil {
+			return []TestFailure{{At: f.Start, Message: fault.String()}}
 		}
 	}
 	if !hasClock {
@@ -261,7 +298,11 @@ func (in *Interp) fakeCallWith(ctx context.Context, p Provider, member string, a
 	}
 	run.counts[p.Group][member]++
 	run.mu.Unlock()
-	v, f2 := in.callDeclValues(ctx, run.scope, "fake "+f.TargetName()+"."+member, gw, supplied, fr)
+	fsc, shared := run.fakeScopes[f]
+	if !shared {
+		fsc = run.scope
+	}
+	v, f2 := in.callDeclValues(ctx, fsc, "fake "+f.TargetName()+"."+member, gw, supplied, fr)
 	return v, false, f2, true
 }
 
@@ -423,4 +464,16 @@ func unprovided(ctx context.Context, capability string) (*Fault, bool) {
 		return nil, false
 	}
 	return Faultf("this test reaches %s, which nothing provides: fake it, or give it with fiig test -caps (ADR 0091 §5)", capability), true
+}
+
+// sharedFakeScope is the scope of a shared fake's own file (ADR 0157):
+// its imports and groups, kept under syntax.SharedFakeKey, and its file's
+// private helpers.
+func (in *Interp) sharedFakeScope(f *syntax.FakeDecl) scope {
+	key := syntax.SharedFakeKey(f)
+	sc := scope{universe: in.Universe, imports: in.Imports[key], groups: in.Groups[key]}
+	if len(f.Gateways) > 0 {
+		sc.universe = in.Universe.ScopeOf(f.Gateways[0])
+	}
+	return sc
 }

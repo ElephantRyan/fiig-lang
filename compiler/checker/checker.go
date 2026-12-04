@@ -264,6 +264,26 @@ func checkSourceTexts(order []string, sources map[string]string, packages, sibli
 		}
 	}
 	testOnly := testOnlyDecls(files)
+	// ADR 0157: shared fakes live in a package's Fakes.fiig, which holds
+	// nothing else, so a reader knows where to look.
+	for _, pf := range parsedFiles {
+		isFakes := filepath.Base(pf.path) == layout.SharedFakes && pf.file.Tests
+		switch {
+		case len(pf.file.Fakes) > 0 && pf.file.Tests && !isFakes:
+			diags = append(diags, Diagnostic{File: pf.path, At: pf.file.Fakes[0].Start, Rule: "T2", Msg: "a shared fake lives in its package's Fakes.fiig, beside its tests (ADR 0157)"})
+			pf.file.Fakes = nil
+		case isFakes && len(pf.file.Decls) > 0:
+			start, _ := pf.file.Decls[0].(syntax.Spanned).Bounds()
+			diags = append(diags, Diagnostic{File: pf.path, At: start, Rule: "T2", Msg: "Fakes.fiig holds only shared fakes; put the test in a file named after what it tests (ADR 0157)"})
+		}
+	}
+	shared := ShareFakes(files, universe, withSiblings(packages, siblings))
+	for _, pf := range parsedFiles {
+		for _, d := range shared[pf.file] {
+			d.File = pf.path
+			diags = append(diags, d)
+		}
+	}
 	for _, pf := range parsedFiles {
 		var index *Index
 		if indexed {
@@ -534,6 +554,7 @@ func checkFileIndexed(file *syntax.File, universe *types.Universe, packages, sib
 		aliasAt[alias] = imp
 	}
 	c.checkImportNames(file, packages)
+	c.checkSharedFakes(file, universe)
 
 	for _, d := range file.Decls {
 		c.universe = universe.ScopeOf(d)

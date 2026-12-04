@@ -94,6 +94,9 @@ func BuildImports(files []*syntax.File, packages types.Packages) map[string]map[
 				imports[name] = aliases
 			}
 		}
+		for _, fake := range f.Fakes {
+			imports[syntax.SharedFakeKey(fake)] = aliases // ADR 0157
+		}
 	}
 	return imports
 }
@@ -114,6 +117,9 @@ func BuildGroups(files []*syntax.File, packages types.Packages) map[string]map[s
 			if name := types.DeclName(d); name != "" {
 				groups[name] = aliases
 			}
+		}
+		for _, fake := range f.Fakes {
+			groups[syntax.SharedFakeKey(fake)] = aliases // ADR 0157
 		}
 	}
 	return groups

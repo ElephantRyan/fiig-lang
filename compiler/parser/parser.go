@@ -312,6 +312,13 @@ func (p *Parser) parseFile() *syntax.File {
 		before := p.pos
 		if p.at(lexer.KwPrivate) {
 			p.parseFilePrivateBlock(f)
+		} else if p.atFake() {
+			// ADR 0157: a shared fake, before the file's first declaration.
+			fake := p.parseFakeDecl()
+			if len(f.Decls) > 0 || f.Private != nil {
+				p.errorf(fake.Start, "a shared fake comes before the file's first test (ADR 0157)")
+			}
+			f.Fakes = append(f.Fakes, fake)
 		} else if d := p.parseDecl(); d != nil {
 			if _, single := d.(*syntax.PrincipalDecl); single {
 				p.endItem() // a single wire is the one declaration not ending in `}`

@@ -121,17 +121,37 @@ func (w *reachWalker) checkTest(t *syntax.TestDecl) []Diagnostic {
 		kind   fakeKind
 		group  *syntax.CapabilityDecl
 		config *syntax.ConfigDecl
+		shared bool // one of the package's shared fakes (ADR 0157)
 	}
 	var fakes []resolved
 	for _, f := range t.Fakes {
 		kind, group, config, _ := ResolveFake(f.Target, sc.universe, sc.imports, sc.groups)
-		fakes = append(fakes, resolved{f, kind, group, config})
+		fakes = append(fakes, resolved{f, kind, group, config, false})
 		if kind == fakeGroup {
 			ops := map[string]bool{}
 			for _, g := range f.Gateways {
 				ops[g.Name] = true
 			}
 			w.faked[group] = ops
+		}
+	}
+	// ADR 0157: the package's shared fakes this test doesn't replace.
+	own := map[string]bool{}
+	for _, rf := range fakes {
+		own[fakeTarget{kind: rf.kind, group: rf.group, config: rf.config}.identity(rf.fake.TargetName())] = true
+	}
+	for _, f := range t.Shared {
+		st, ok := sharedTarget(f)
+		if !ok || own[st.identity(f.TargetName())] {
+			continue
+		}
+		fakes = append(fakes, resolved{f, st.kind, st.group, st.config, true})
+		if st.kind == fakeGroup {
+			ops := map[string]bool{}
+			for _, g := range f.Gateways {
+				ops[g.Name] = true
+			}
+			w.faked[st.group] = ops
 		}
 	}
 	w.walkBlock(t.Body, sc, nil)
@@ -142,9 +162,19 @@ func (w *reachWalker) checkTest(t *syntax.TestDecl) []Diagnostic {
 	}
 
 	var diags []Diagnostic
+	// A shared fake is in another file, so what this test finds about it is
+	// reported at the test.
+	isShared := map[*syntax.FakeDecl]bool{}
+	for _, rf := range fakes {
+		isShared[rf.fake] = rf.shared
+	}
 	report := func(f *syntax.FakeDecl, rule, format string, args ...any) {
 		c := &checker{}
-		c.report(f.Start, rule, format, args...)
+		at := f.Start
+		if isShared[f] {
+			at = t.Start
+		}
+		c.report(at, rule, format, args...)
 		diags = append(diags, c.diags...)
 	}
 	fakedGroups := map[*syntax.CapabilityDecl]*syntax.FakeDecl{}
@@ -153,6 +183,9 @@ func (w *reachWalker) checkTest(t *syntax.TestDecl) []Diagnostic {
 		case fakeGroup:
 			fakedGroups[rf.group] = rf.fake
 			ops := w.r.groupOps(rf.group)
+			if len(ops) == 0 && rf.shared {
+				continue // a shared fake needn't be reached by every test
+			}
 			if len(ops) == 0 {
 				report(rf.fake, "T5", "fake %s is never reached by this test; remove it, or call what uses it (ADR 0091 §4)", rf.fake.TargetName())
 				continue
@@ -163,7 +196,7 @@ func (w *reachWalker) checkTest(t *syntax.TestDecl) []Diagnostic {
 				}
 			}
 		case fakeConfig:
-			if !w.r.configs[rf.config] {
+			if !w.r.configs[rf.config] && !rf.shared {
 				report(rf.fake, "T5", "fake %s is never reached by this test; nothing it calls reads %s (ADR 0091 §4)", rf.fake.TargetName(), rf.config.Name)
 			}
 		}

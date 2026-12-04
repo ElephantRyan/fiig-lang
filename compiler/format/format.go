@@ -217,6 +217,8 @@ func (p *printer) printFile(f *syntax.File) {
 	first := -1
 	if len(f.Imports) > 0 {
 		first = startLine(f.Imports[0])
+	} else if len(f.Fakes) > 0 {
+		first = startLine(f.Fakes[0])
 	} else if len(f.Decls) > 0 {
 		first = startLine(f.Decls[0].(syntax.Spanned))
 	}
@@ -229,6 +231,9 @@ func (p *printer) printFile(f *syntax.File) {
 		var next int
 		if i+1 < len(f.Imports) {
 			next = startLine(f.Imports[i+1])
+		} else if len(f.Fakes) > 0 {
+			p.out.WriteByte('\n')
+			next = startLine(f.Fakes[0])
 		} else if len(f.Decls) > 0 {
 			p.out.WriteByte('\n') // blank line between imports and the declaration(s)
 			next = startLine(f.Decls[0].(syntax.Spanned))
@@ -238,6 +243,17 @@ func (p *printer) printFile(f *syntax.File) {
 		p.emitLeading(next)
 	}
 
+	// ADR 0157: shared fakes, a blank line after each.
+	for i, fake := range f.Fakes {
+		p.printFakeDecl(fake)
+		if i+1 < len(f.Fakes) {
+			p.out.WriteByte('\n')
+			p.emitLeading(startLine(f.Fakes[i+1]))
+		} else if len(f.Decls) > 0 {
+			p.out.WriteByte('\n')
+			p.emitLeading(startLine(f.Decls[0].(syntax.Spanned)))
+		}
+	}
 	for i, d := range f.Decls {
 		p.printDecl(d)
 		if i+1 < len(f.Decls) {

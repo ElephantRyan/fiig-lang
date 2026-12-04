@@ -1,6 +1,7 @@
 # ADR 0102: A Package Is `src/` and `test/`, and `test/` Mirrors `src/`
 
-Status: Accepted (2026-11-20). Implemented 2026-11-20.
+Status: Accepted (2026-11-20). Implemented 2026-11-20. Amended by ADR 0157
+(2026-12-03, Proposed): §3: a test folder's `Fakes.fiig` mirrors no source file.
 Date: 2026-11-20
 Amends: ADR 0091 §2 (where tests live), fiig-lang.md §3.9 (one declaration
 per file: test files are the exception), ADR 0054 (a test file's private

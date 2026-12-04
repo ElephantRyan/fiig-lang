@@ -173,6 +173,12 @@ func (u *Universe) addFileScope(f *syntax.File) []Conflict {
 			}
 		}
 	}
+	// ADR 0157: so do the file's shared fakes' gateways.
+	for _, fake := range f.Fakes {
+		for _, gw := range fake.Gateways {
+			u.scopes[gw] = fs
+		}
+	}
 	var conflicts []Conflict
 	for _, d := range f.Private.Members {
 		u.scopes[d] = fs

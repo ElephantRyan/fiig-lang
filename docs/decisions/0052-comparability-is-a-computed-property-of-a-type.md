@@ -3,7 +3,8 @@
 Status: Accepted 2026-10-27. M2, M3, and M1's handle and `Result` halves
 implemented 2026-10-27 (`compiler/checker/compare.go`); M1's float half and
 `float` in M3 implemented 2026-11-02 with ADR 0048 (`checker.floatPath`,
-which also walks enum payloads).
+which also walks enum payloads). Amended by ADR 0155 (2026-12-03, Proposed):
+§2.1: a test's `expect a == b` may compare Results.
 Date: 2026-10-13
 
 > **Note (2026-10-17):** ADR 0055 removed `value` declarations. References to `value` types below are historical.

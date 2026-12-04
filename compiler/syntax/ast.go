@@ -40,6 +40,10 @@ type File struct {
 	Imports []*Import
 	Decls   []Decl
 	Private *PrivateBlock // nil when the file has no private block
+	// Fakes are a test file's shared fakes, `fake Target { ... }` before
+	// its first declaration: each applies to every test of the package
+	// that doesn't fake the same target itself (ADR 0157).
+	Fakes []*FakeDecl
 	// Tests marks a file under its package's tests/ directory (ADR 0091
 	// §2), set by whoever reads the file from disk: it may hold a test,
 	// and nothing outside tests/ may name what it declares (T1, T2).
@@ -446,6 +450,9 @@ type TestDecl struct {
 	Name  string
 	Fakes []*FakeDecl
 	Body  *Block
+	// Shared is every shared fake of the test's package (ADR 0157), set
+	// by checker.ShareFakes. A fake in Fakes of the same target wins.
+	Shared []*FakeDecl
 }
 
 // FakeDecl is `fake Target { ... }` in a test (ADR 0091 §4): the
@@ -458,10 +465,19 @@ type FakeDecl struct {
 	Target   []string
 	Gateways []*GatewayDecl
 	Values   []Arg
+	// Group and Config are a shared fake's target as its own file resolves
+	// it (ADR 0157), set by checker.ShareFakes; nil for a test's own fake
+	// and for a fake of Clock or Random.
+	Group  *CapabilityDecl
+	Config *ConfigDecl
 }
 
 // TargetName is the fake's target as written: `LedgerApi`, `core.LedgerApi`.
 func (f *FakeDecl) TargetName() string { return strings.Join(f.Target, ".") }
+
+// SharedFakeKey is the name a shared fake's file scope is kept under, in
+// maps keyed by declaration name (ADR 0157). No declaration has a space.
+func SharedFakeKey(f *FakeDecl) string { return "fake " + f.TargetName() }
 
 // Gateway returns the fake's operation named name, or nil.
 func (f *FakeDecl) Gateway(name string) *GatewayDecl {

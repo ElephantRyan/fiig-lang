@@ -682,3 +682,54 @@ test aWrongOutcomeFails {
 		t.Fatalf("want aWrongOutcomeFails to fail showing the Err, got %+v", failed)
 	}
 }
+
+// ADR 0157 (Trace G5): a shared fake in the package's Fakes.fiig applies
+// to every test of the package, in any of its test files, unless a test
+// fakes the same target itself.
+func TestASharedFakeAppliesToEveryTest(t *testing.T) {
+	root := writePackage(t, withTests(map[string]string{
+		"config/shop.fiig": `wire Shop {
+    url: string from env "SHOP_URL";
+}
+`,
+		"activities/shop_url.fiig": `activity shopUrl() -> string {
+    return Shop.url;
+}
+`,
+		"tests/Fakes.fiig": `fake Ledger {
+    gateway record(entry: string) -> Result<None, string> {
+        return Err("shared ${entry}");
+    }
+}
+
+fake Shop {
+    url: "https://shared.test";
+}
+`,
+		"tests/shared.fiig": `test usesTheSharedFakes {
+    expect pay("a") == Err("shared a");
+    expect calls(Ledger.record) == 1;
+    expect shopUrl() == "https://shared.test";
+}
+`,
+		"tests/other.fiig": `test anotherFileUsesThemToo {
+    expect pay("b") == Err("shared b");
+}
+
+test itsOwnFakeWins {
+    fake Ledger {
+        gateway record(entry: string) -> Result<None, string> {
+            return Ok(None);
+        }
+    }
+
+    expect pay("c") == Ok(None);
+    expect shopUrl() == "https://shared.test";
+}
+`,
+	}))
+	code, results := runJSON(t, root)
+	if code != 0 || len(results) != 3 {
+		t.Fatalf("want 3 passing tests and exit 0, got %d: %+v", code, results)
+	}
+}

@@ -24,6 +24,9 @@ const (
 	// Scenarios is the one folder under test/ outside the mirror, for a
 	// test of a promise several entry points keep (ADR 0102 §3).
 	Scenarios = "scenarios"
+	// SharedFakes is the file a package's shared fakes live in, in its
+	// test folder; it mirrors no source file (ADR 0157).
+	SharedFakes = "Fakes.fiig"
 )
 
 // IsModule reports whether fsys, a module's root, has a src/ folder.
@@ -122,6 +125,18 @@ func Packages(fsys fs.FS) ([]*Package, []error) {
 		under := strings.TrimPrefix(t, Test+"/")
 		if under == Scenarios || strings.HasPrefix(under, Scenarios+"/") {
 			get("").Tests = append(get("").Tests, t)
+			continue
+		}
+		if path.Base(under) == SharedFakes {
+			folder := path.Dir(under)
+			if folder == "." {
+				folder = ""
+			}
+			if byFolder[folder] == nil {
+				errs = append(errs, fmt.Errorf("%s: shared fakes are for the package in %s/%s, and there is none (ADR 0157)", t, Src, folder))
+				continue
+			}
+			get(folder).Tests = append(get(folder).Tests, t)
 			continue
 		}
 		mirror := Src + "/" + under

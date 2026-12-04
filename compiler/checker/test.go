@@ -135,6 +135,7 @@ func (c *checker) checkTestDecl(d *syntax.TestDecl) {
 	for i, f := range d.Fakes {
 		c.checkFake(f, targets[i])
 	}
+	c.addSharedFakes(d, seen)
 	c.callerKind = kindTest
 	c.tryTarget = nil
 	c.checkBlock(d.Body, types.Unknown{}, map[string]types.Type{}, false)

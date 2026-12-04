@@ -20,6 +20,10 @@ so a program migrates once per release, and each is listed under
 - **`Database.ping()`** answers whether the database answers, as a `bool`,
   so a health check reports it down instead of faulting (ADR 0156; Trace
   G1).
+- **Shared fakes**: `fake Target { ... }` in a package's `test/Fakes.fiig`
+  applies to every test of the package that doesn't fake the same target
+  itself, so a capability most tests should see as down, or a config they
+  all need, is faked once (ADR 0157; Trace G5).
 
 ### Fixed
 

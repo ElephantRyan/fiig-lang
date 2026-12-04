@@ -275,7 +275,7 @@ func (w *walker) visit(d syntax.Decl, sc configScope) {
 		// fakes reach (ADR 0091 §5; Hearsay G54).
 		sc = w.fileScope(d, sc)
 		w.block(d.Body, sc)
-		for _, f := range d.Fakes {
+		for _, f := range append(append([]*syntax.FakeDecl{}, d.Fakes...), d.Shared...) {
 			for _, g := range f.Gateways {
 				w.block(g.Body, sc)
 			}
