@@ -293,6 +293,10 @@ test noneIsNoToken {
 	if code != 1 || failed.Outcome == "pass" || len(failed.Failures) == 0 || !strings.Contains(failed.Failures[0].Message, "this test reads Shop.url (SHOP_URL), which it doesn't fake") {
 		t.Fatalf("want urlFromTheEnvFile to fail naming Shop.url, got %d: %+v", code, results)
 	}
+	// It names both ways to read None on purpose (Trace G6).
+	if msg := failed.Failures[0].Message; !strings.Contains(msg, "`fake Shop { url: None; }`") || !strings.Contains(msg, "a line `SHOP_URL=`") {
+		t.Errorf("the failure doesn't say how to read None: %s", msg)
+	}
 }
 
 // Hearsay G68: a test that expects an optional config to be unset says so,

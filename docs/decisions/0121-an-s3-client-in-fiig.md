@@ -229,6 +229,15 @@ gateway presign(method: string, bucket: string, key: string, expiresSeconds: int
   touches nothing" would be a language change for one operation, and the
   honest clause is close enough.)*
 
+*(Amended 2026-12-03, v0.1.0-alpha.4.3: a tenth gateway, `presignAt`,
+takes the signing moment as `signedAt: int`, milliseconds as `Clock.now()`
+reads them. `presign` signs at `Clock.now()`, so the same object's link
+changed on every page load and a browser's cache never hit (Trace G6). A
+program that rounds `signedAt` down to, say, the hour gets one URL per
+hour. The link expires `expiresSeconds` after `signedAt`, so a caller that
+rounds down gives the expiry room for the rounding. botocore and the Go SDK
+take the signing time the same way, from an injected clock.)*
+
 ## Alternatives considered
 
 - **The whole S3 API.** Hundreds of operations, most of which no program

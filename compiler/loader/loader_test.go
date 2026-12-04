@@ -116,6 +116,18 @@ func TestLoadRejectsBelowMinimum(t *testing.T) {
 	}
 }
 
+// A dependency on a bundled package's old path names the new one (ADR
+// 0152; Trace G2).
+func TestLoadNamesARenamedPackage(t *testing.T) {
+	ws := t.TempDir()
+	app := writePkg(t, ws, "app", "app", "application", "1.0.0", map[string]string{"fiig.postgres": "1.0.0"}, nil, "model AppMarker { n: int; }")
+
+	_, errs := Load(app, []string{ws})
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "fiig.postgres is now com.degeneratedevelopment.postgres") {
+		t.Fatalf("errs = %v, want one naming com.degeneratedevelopment.postgres", errs)
+	}
+}
+
 // TestLoadCrossMajorCoexistence proves ADR 0032 point 4: two different
 // majors of the same package path can both be resolved within one
 // build, each wired to its own correct instance, when two different

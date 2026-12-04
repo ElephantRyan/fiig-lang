@@ -9,6 +9,12 @@ so a program migrates once per release, and each is listed under
 
 ## v0.1.0-alpha.4.3 (unreleased)
 
+### Added
+
+- **`S3.presignAt`** signs a link at a moment the caller chooses, so the
+  same object's link stays the same URL and a browser's cache keeps it
+  (ADR 0121, amended; Trace G6).
+
 ### Fixed
 
 - **A program can't call a database driver** (Q5, ADR 0082 §3 amended).
@@ -17,6 +23,11 @@ so a program migrates once per release, and each is listed under
   plain `string`, so `Postgres.execute(on, "... ${name}", values)` built a
   query from a value and passed `fiig check`. Only the runtime's
   connection pool calls a driver; a program uses `Database`.
+- **A dependency on a bundled package's old name says its new one**:
+  `fiig.postgres` is now `com.degeneratedevelopment.postgres`, and likewise
+  `kafka`, `redis` and `s3` (ADR 0152; Trace G2).
+- **A test that reads an unfaked optional config says how to read None**:
+  `fake C { field: None; }`, or a line `NAME=` in the `-env-file` (Trace G6).
 
 ## v0.1.0-alpha.4.2.1 (2026-12-03)
 

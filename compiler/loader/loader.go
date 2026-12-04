@@ -507,6 +507,15 @@ func collectRequirements(start *manifest.Manifest, index map[string][]discovered
 	return errs
 }
 
+// renamedPackages maps a bundled package's old path to its new one, so a
+// dependency on the old path says where it went (ADR 0152; Trace G2).
+var renamedPackages = map[string]string{
+	"fiig.postgres": "com.degeneratedevelopment.postgres",
+	"fiig.kafka":    "com.degeneratedevelopment.kafka",
+	"fiig.redis":    "com.degeneratedevelopment.redis",
+	"fiig.s3":       "com.degeneratedevelopment.s3",
+}
+
 // validateInstalled checks every requirement MVS settled on against what
 // actually exists on disk: exactly one candidate at that major, whose own
 // declared version is at least the resolved minimum.
@@ -516,6 +525,10 @@ func validateInstalled(reqs map[reqKey]semver.Version, index map[string][]discov
 		cands := filterMajor(index[key.path], key.major)
 		switch len(cands) {
 		case 0:
+			if now, ok := renamedPackages[key.path]; ok {
+				errs = append(errs, fmt.Errorf("dependency %s is now %s (ADR 0152); rename it in fiig.pkg.json, caps files and every `use`", key.path, now))
+				continue
+			}
 			errs = append(errs, fmt.Errorf("dependency %s needs >= %s, but nothing at that major was found under the workspace or built into fiig", key, minV))
 		case 1:
 			installed, err := semver.Parse(cands[0].manifest.Version)

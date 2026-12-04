@@ -394,8 +394,27 @@ func (in *Interp) testConfigValue(ctx context.Context, d *syntax.ConfigDecl, fie
 	env := ""
 	if f, ok := d.Field(field); ok {
 		env = f.Env
+		// An optional field stays unset rather than None (Hearsay G68), so
+		// say both ways to make it None on purpose (Trace G6).
+		if admitsNoneSyntax(f.Type) {
+			return nil, Faultf("this test reads %s.%s (%s), which it doesn't fake; a test reads None only when it says so: add `fake %s { %s: None; }`, or a line `%s=` to the -env-file (ADR 0091 §5)", d.Name, field, env, d.Name, field, env), true
+		}
 	}
 	return nil, Faultf("this test reads %s.%s (%s), which it doesn't fake; add `fake %s { %s: ... }`, or run fiig test with -env-file (ADR 0091 §5)", d.Name, field, env, d.Name, field), true
+}
+
+// admitsNoneSyntax reports whether a declared type is a union with None.
+func admitsNoneSyntax(t syntax.Type) bool {
+	u, ok := t.(*syntax.UnionType)
+	if !ok {
+		return false
+	}
+	for _, m := range u.Members {
+		if q, ok := m.(*syntax.QualifiedType); ok && len(q.Path) == 1 && q.Path[0] == "None" {
+			return true
+		}
+	}
+	return false
 }
 
 // unprovided is the fault for a capability nothing provides in a test.

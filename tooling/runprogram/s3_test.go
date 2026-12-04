@@ -118,6 +118,14 @@ gateway share(bucket: string, key: string, seconds: int) -> Result<string, s3.S3
 {
     return S3.presign("GET", bucket, key, seconds);
 }`,
+	"shareAt.fiig": `use com.degeneratedevelopment.s3;
+use com.degeneratedevelopment.s3.S3;
+
+gateway shareAt(bucket: string, key: string, seconds: int, signedAt: int) -> Result<string, s3.S3Error>
+    requires S3
+{
+    return S3.presignAt("GET", bucket, key, seconds, signedAt);
+}`,
 }
 
 // s3Interp loads s3Program with the given settings; the clock stands at
@@ -388,5 +396,31 @@ func TestS3PresignMakesAURLWithoutConnecting(t *testing.T) {
 	v, fault = in.Call(context.Background(), "share", args)
 	if fault != nil || !strings.Contains(fmt.Sprint(v), "InvalidRequest") {
 		t.Errorf("an eight-day link: %v %v, want InvalidRequest", v, fault)
+	}
+}
+
+// presignAt signs at the moment it is given, not the clock's (Trace G6): at
+// the clock's own moment it makes presign's URL, and at another it dates
+// the link then.
+func TestS3PresignAtSignsAtTheGivenMoment(t *testing.T) {
+	in := s3Interp(t, &runtime.ScriptedSocket{}, s3Env())
+	args := s3Args("a b.txt")
+	args["seconds"] = runtime.Int(600)
+	now, fault := in.Call(context.Background(), "share", args)
+	if fault != nil {
+		t.Fatalf("share faulted: %v", fault)
+	}
+	args["signedAt"] = runtime.Int(1700000000000)
+	at, fault := in.Call(context.Background(), "shareAt", args)
+	if fault != nil {
+		t.Fatalf("shareAt faulted: %v", fault)
+	}
+	if fmt.Sprint(at) != fmt.Sprint(now) {
+		t.Errorf("shareAt at the clock's moment = %s, want presign's %s", at, now)
+	}
+	args["signedAt"] = runtime.Int(1700000000000 - 3600000)
+	hourEarlier, fault := in.Call(context.Background(), "shareAt", args)
+	if fault != nil || !strings.Contains(fmt.Sprint(hourEarlier), "X-Amz-Date=20231114T211320Z") {
+		t.Errorf("shareAt an hour earlier = %v %v, want X-Amz-Date=20231114T211320Z", hourEarlier, fault)
 	}
 }
