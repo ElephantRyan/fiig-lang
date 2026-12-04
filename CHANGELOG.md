@@ -7,7 +7,7 @@ fiig is alpha: a release may break programs. Breaking changes are batched,
 so a program migrates once per release, and each is listed under
 **Breaking** with what to change. `fiig fmt -w` makes the changes it can.
 
-## v0.1.0-alpha.4.2.2 (unreleased)
+## v0.1.0-alpha.4.3 (unreleased)
 
 ### Fixed
 

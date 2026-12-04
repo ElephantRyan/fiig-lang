@@ -145,7 +145,7 @@ Postgres `= ANY($1)`); the others have none in the alpha (open question
 1). Placeholders (`?`, `$1`) are the driver's, so the checker does not
 count them against the arguments.
 
-*Amended 2026-12-03 (v0.1.0-alpha.4.2.2): Q1 held only for `Database`. A
+*Amended 2026-12-03 (v0.1.0-alpha.4.3): Q1 held only for `Database`. A
 driver written in fiig (ADR 0084) takes its SQL as a plain `string`, so a
 program that required a driver, `Postgres.execute(on, "... ${name}",
 values)`, skipped Q1 and passed `fiig check`. Q5 closes that: outside its
