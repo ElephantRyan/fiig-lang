@@ -357,6 +357,9 @@ func (in *Interp) evalQualifiedCallWith(ctx context.Context, fa *syntax.FieldAcc
 				}
 			}
 		}
+		if targetIdent.Name == types.DatabaseName && fa.Field == "ping" {
+			return in.pingDatabase(ctx)
+		}
 		var v Value
 		var f *Fault
 		if tx, ok := lookupActiveTx(ctx, targetIdent.Name); ok {

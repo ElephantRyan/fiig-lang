@@ -148,6 +148,12 @@ func (c *checker) callDatabase(call *syntax.CallExpr, op string, row types.Type,
 		}
 		return types.Unknown{}
 	}
+	if op == "ping" {
+		if len(call.Args) > 0 {
+			c.report(start, "", "Database.ping takes nothing; it answers whether the database answers (ADR 0156)")
+		}
+		return m.Result
+	}
 	c.checkDatabaseArgs(call, op, start, env)
 	if m.Result != nil {
 		return m.Result

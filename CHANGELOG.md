@@ -17,6 +17,9 @@ so a program migrates once per release, and each is listed under
 - **A test's `expect` compares Results**: `expect f() == Ok(value);` and
   `!=`. A `Result` is still not comparable anywhere else (ADR 0155; Trace
   G4).
+- **`Database.ping()`** answers whether the database answers, as a `bool`,
+  so a health check reports it down instead of faulting (ADR 0156; Trace
+  G1).
 
 ### Fixed
 

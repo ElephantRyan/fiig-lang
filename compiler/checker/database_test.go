@@ -106,6 +106,10 @@ func TestDatabaseMisuse(t *testing.T) {
 		{`    return Database.execute("DELETE FROM shipments WHERE id = ?", [id]);`, "Q2", "List<string>"},
 		{`    return Database.execute("DELETE FROM shipments WHERE id = ?", id: id);`, "", "positional"},
 		{`    return Database.delete("shipments");`, "K1", `Database has no operation "delete"`},
+		{`    up = Database.ping("SELECT 1");
+    return 0;`, "", "Database.ping takes nothing"},
+		{`    up: int = Database.ping();
+    return up;`, "A1", "bool"},
 		{`    return EmailSender.send(id);`, "P7", "may not use EmailSender"},
 		{`    row: Twins | None = Database.queryOne("SELECT user_id FROM twins");
     return 0;`, "Q3", "fields userId and user_id would read the same column"},

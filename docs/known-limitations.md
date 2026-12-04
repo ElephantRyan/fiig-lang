@@ -58,6 +58,8 @@ doesn't have to discover them.
   gets a unique, foreign-key, not-null, or check violation, a
   serialization failure, or a deadlock as `Err(DatabaseConflict...)`; bad
   SQL and a lost connection still fault, and a conflict at `COMMIT` faults.
+  A health check asks `Database.ping()`, which is false rather than a
+  fault when the database doesn't answer (ADR 0156).
   A whole transaction retries with `retry(attempts: N)` on the block
   (ADR 0088).
 - **No SQL whose shape depends on data.** The SQL text is a literal (Q1), so

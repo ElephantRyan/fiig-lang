@@ -166,8 +166,10 @@ const DatabaseName = "Database"
 // databaseOps is Database's operations (ADR 0082 §1). Each takes the SQL
 // text, then the values to bind, by position, which a Method can't
 // describe; the checker types those (Q2). A query's Result is nil: its
-// row type comes from the call's context (§5).
+// row type comes from the call's context (§5). ping takes nothing and
+// answers whether the database answers, for a health check (ADR 0156).
 var databaseOps = map[string]Method{
+	"ping":      {nil, boolType},
 	"execute":   {[]Param{p("sql", stringType)}, intType},
 	"queryOne":  {[]Param{p("sql", stringType)}, nil},
 	"queryMany": {[]Param{p("sql", stringType)}, nil},
