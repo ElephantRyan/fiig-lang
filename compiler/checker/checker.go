@@ -299,7 +299,7 @@ func checkSourceTexts(order []string, sources map[string]string, packages, sibli
 			diags = append(diags, d)
 		}
 	}
-	reach := checkTestReach(files, universe, withSiblings(packages, siblings))
+	reach := checkTestReach(files, universe, withSiblings(packages, siblings), path)
 	for _, pf := range parsedFiles {
 		for _, d := range reach[pf.file] {
 			d.File = pf.path
@@ -364,7 +364,7 @@ func CheckPackage(files []*syntax.File, packages types.Packages, path string, pr
 	for _, f := range files {
 		diags = append(diags, checkFileIndexed(f, universe, packages, nil, path, nil, testOnly)...)
 	}
-	reach := checkTestReach(files, universe, packages)
+	reach := checkTestReach(files, universe, packages, path)
 	for _, f := range files {
 		diags = append(diags, reach[f]...)
 	}

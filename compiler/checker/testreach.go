@@ -55,10 +55,37 @@ type reachWalker struct {
 	// faked is the current test's fakes: a faked operation's real body is
 	// replaced, so it isn't walked.
 	faked map[*syntax.CapabilityDecl]map[string]bool
+	// twins maps a declaration of this package as a sibling was built
+	// against it to the declaration the tests see (types.Twins): a test
+	// whose call leaves the package and comes back reaches this package's
+	// own code (Trace G8).
+	twins map[syntax.Decl]syntax.Decl
+}
+
+// canon is d, or the declaration of this package it is a twin of.
+func (w *reachWalker) canon(d syntax.Decl) syntax.Decl {
+	if t, ok := w.twins[d]; ok {
+		return t
+	}
+	return d
+}
+
+func (w *reachWalker) canonGroup(g *syntax.CapabilityDecl, pkg *types.Package) (*syntax.CapabilityDecl, *types.Package) {
+	if t, ok := w.twins[g].(*syntax.CapabilityDecl); ok {
+		return t, nil
+	}
+	return g, pkg
+}
+
+func (w *reachWalker) canonConfig(cd *syntax.ConfigDecl) *syntax.ConfigDecl {
+	if t, ok := w.twins[cd].(*syntax.ConfigDecl); ok {
+		return t
+	}
+	return cd
 }
 
 // checkTestReach is T5 and T6 for every test in files, by file.
-func checkTestReach(files []*syntax.File, universe *types.Universe, packages types.Packages) map[*syntax.File][]Diagnostic {
+func checkTestReach(files []*syntax.File, universe *types.Universe, packages types.Packages, path string) map[*syntax.File][]Diagnostic {
 	var tests []*syntax.File
 	for _, f := range files {
 		if f != nil && len(f.Decls) > 0 {
@@ -99,6 +126,7 @@ func checkTestReach(files []*syntax.File, universe *types.Universe, packages typ
 		}
 	}
 	index(packages)
+	w.twins = types.Twins(universe, path, packages)
 
 	out := map[*syntax.File][]Diagnostic{}
 	for _, f := range tests {
@@ -300,7 +328,7 @@ func (w *reachWalker) walkBlock(b *syntax.Block, sc reachScope, params []syntax.
 		case *syntax.FieldAccess:
 			if id, ok := e.Target.(*syntax.Ident); ok && !locals[id.Name] {
 				if cd := configIn(sc, id.Name); cd != nil {
-					w.r.configs[cd] = true
+					w.r.configs[w.canonConfig(cd)] = true
 				}
 			}
 		case *syntax.Ident:
@@ -308,6 +336,7 @@ func (w *reachWalker) walkBlock(b *syntax.Block, sc reachScope, params []syntax.
 				return
 			}
 			if g, _ := groupIn(sc, e.Name); g != nil {
+				g, _ = w.canonGroup(g, nil)
 				w.r.selected[g] = true
 			}
 		}
@@ -341,6 +370,7 @@ func (w *reachWalker) call(e *syntax.CallExpr, sc reachScope, locals map[string]
 			w.settingConfig(e.Args[0].Value, sc)
 		}
 		if g, pkg := groupIn(sc, id.Name); g != nil {
+			g, pkg = w.canonGroup(g, pkg)
 			if w.r.ops[g] == nil {
 				w.r.ops[g] = map[string]bool{}
 			}
@@ -385,13 +415,14 @@ func (w *reachWalker) settingConfig(arg syntax.Expr, sc reachScope) {
 		}
 	}
 	for _, f := range fields {
-		w.r.configs[f.decl] = true
+		w.r.configs[w.canonConfig(f.decl)] = true
 	}
 }
 
 // follow walks a called declaration in its own scope; a private member
 // keeps the caller's, which is its file's.
 func (w *reachWalker) follow(d syntax.Decl, caller reachScope) {
+	d = w.canon(d)
 	if callableBody(d) == nil {
 		return
 	}

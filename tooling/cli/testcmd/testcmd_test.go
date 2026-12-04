@@ -733,3 +733,62 @@ test itsOwnFakeWins {
 		t.Fatalf("want 3 passing tests and exit 0, got %d: %+v", code, results)
 	}
 }
+
+// Trace G8: a test whose call goes into a sibling package and back into its
+// own reaches its own package's config and group, so its fakes, shared or
+// its own, stand in for them.
+func TestAFakeReachesThroughASiblingAndBack(t *testing.T) {
+	root := writePackage(t, map[string]string{
+		"fiig.pkg.json": `{"path": "probe", "kind": "application", "version": "0.1.0", "capabilities": ["Socket"]}`,
+		"src/search/SearchConfig.fiig": `wire SearchConfig {
+    url: string from env "SEARCH_URL";
+}
+`,
+		"src/search/Index.fiig": `capability Index {
+    gateway push(id: string) -> string
+        requires Socket
+    {
+        return id;
+    }
+}
+`,
+		"src/search/Sync.fiig": `activity sync(id: string) -> string {
+    return "${SearchConfig.url}/${Index.push(id)}";
+}
+`,
+		"src/items/CreateItem.fiig": `use probe.search;
+
+activity createItem(id: string) -> string {
+    return search.sync(id);
+}
+`,
+		"test/search/Fakes.fiig": `fake SearchConfig {
+    url: "https://shared.test";
+}
+
+fake Index {
+    gateway push(id: string) -> string {
+        return "pushed-${id}";
+    }
+}
+`,
+		"test/search/Sync.fiig": `use probe.items;
+
+test sharedFakesReachThroughItems {
+    expect items.createItem("a") == "https://shared.test/pushed-a";
+    expect calls(Index.push) == 1;
+}
+
+test ownFakeReachesThroughItems {
+    fake SearchConfig {
+        url: "https://own.test";
+    }
+    expect items.createItem("b") == "https://own.test/pushed-b";
+}
+`,
+	})
+	code, results := runJSON(t, root)
+	if code != 0 || len(results) != 2 {
+		t.Fatalf("want 2 passing tests and exit 0, got %d: %+v", code, results)
+	}
+}

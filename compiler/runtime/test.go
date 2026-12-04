@@ -8,6 +8,7 @@ import (
 
 	"fiig-lang/compiler/lexer"
 	"fiig-lang/compiler/syntax"
+	"fiig-lang/compiler/types"
 )
 
 // ADR 0091: running a test. A test runs on an Interp of its own, whose
@@ -46,6 +47,9 @@ type testRun struct {
 	// fakeScopes is a shared fake's own file scope, where its operations
 	// run (ADR 0157); a test's own fakes run in scope.
 	fakeScopes map[*syntax.FakeDecl]scope
+	// twins maps a declaration of the test's package, as a sibling was
+	// built against it, to the one its fakes name (types.Twins, Trace G8).
+	twins map[syntax.Decl]syntax.Decl
 	// stopped is set by a failed `is` that binds a name: the test ends
 	// there, and the fault that ends it isn't a failure of its own.
 	stopped bool
@@ -76,6 +80,7 @@ func (in *Interp) RunTest(ctx context.Context, t *syntax.TestDecl) []TestFailure
 		config: map[*syntax.ConfigDecl]map[string]Value{},
 
 		fakeScopes: map[*syntax.FakeDecl]scope{},
+		twins:      types.Twins(in.Universe, in.Path, in.Packages),
 	}
 	ctx = context.WithValue(ctx, testKey{}, run)
 	ctx = withScope(ctx, sc)
@@ -279,7 +284,11 @@ func (in *Interp) fakeCallWith(ctx context.Context, p Provider, member string, a
 	if run == nil {
 		return nil, false, nil, false
 	}
-	f, faked := run.fakes[p.Group]
+	group := p.Group
+	if t, ok := run.twins[group].(*syntax.CapabilityDecl); ok {
+		group = t
+	}
+	f, faked := run.fakes[group]
 	if !faked {
 		return nil, false, nil, false
 	}
@@ -293,10 +302,10 @@ func (in *Interp) fakeCallWith(ctx context.Context, p Provider, member string, a
 		return early, earlyReturn, fault, true
 	}
 	run.mu.Lock()
-	if run.counts[p.Group] == nil {
-		run.counts[p.Group] = map[string]int{}
+	if run.counts[group] == nil {
+		run.counts[group] = map[string]int{}
 	}
-	run.counts[p.Group][member]++
+	run.counts[group][member]++
 	run.mu.Unlock()
 	fsc, shared := run.fakeScopes[f]
 	if !shared {
@@ -413,6 +422,9 @@ func (in *Interp) testConfigValue(ctx context.Context, d *syntax.ConfigDecl, fie
 	run := testRunOf(ctx)
 	if run == nil {
 		return nil, nil, false
+	}
+	if t, ok := run.twins[d].(*syntax.ConfigDecl); ok && run.config[t] != nil {
+		d = t // the fake names this package's own config (Trace G8)
 	}
 	// ADR 0140: a setting field reads its sources in the declared order,
 	// with the test's fake, or else -env-file, as its env source (§1).

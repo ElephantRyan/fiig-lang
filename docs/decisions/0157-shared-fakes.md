@@ -1,6 +1,9 @@
 # ADR 0157: Shared Fakes
 
 Status: Accepted (2026-12-03, by the owner). Implemented 2026-12-03 on alpha.4.3.
+A fake, shared or a test's own, also stands in for its target when the test
+reaches it through a sibling package that calls back into the test's own
+(Trace G8, 2026-12-04).
 Date: 2026-12-03
 Amends: ADR 0091 §4 (a fake is a test's own), ADR 0102 §3 (a test file
 mirrors a source file).

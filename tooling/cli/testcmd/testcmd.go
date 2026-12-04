@@ -50,6 +50,7 @@ type test struct {
 // unit is one checked package whose tests run: the top-level package, or
 // one of a module's folders (ADR 0105), and what its tests run on.
 type unit struct {
+	path     string // a module's folder package's; "" for the root
 	files    []*syntax.File
 	paths    []string
 	packages types.Packages
@@ -154,7 +155,7 @@ func run(root, pattern, capsPath, envFile string, timeout time.Duration, verbose
 		}
 		diags = append(diags, more...)
 		for _, c := range checkedPkgs {
-			units = append(units, &unit{files: c.Files, paths: c.Paths, packages: c.Packages})
+			units = append(units, &unit{path: c.Path, files: c.Files, paths: c.Paths, packages: c.Packages})
 		}
 	}
 	if len(diags) > 0 {
@@ -276,6 +277,7 @@ func run(root, pattern, capsPath, envFile string, timeout time.Duration, verbose
 		}
 		runprogram.UseConcurrency(in, root) // ADR 0149 §2: a test fans out as production does
 		in.Imports, in.Groups, in.Packages, in.Config = t.u.imports, t.u.groups, t.u.packages, config
+		in.Path = t.u.path
 		// ADR 0140: each test saves settings to its own store.
 		in.UseSettings(runtime.NewMemorySettings())
 		for _, from := range configInterps {

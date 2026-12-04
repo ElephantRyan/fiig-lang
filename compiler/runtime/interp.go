@@ -39,6 +39,10 @@ type Interp struct {
 	// served (ADR 0079 §6), still resolves in its own package. nil when
 	// the caller has none; Imports' packages are walked first either way.
 	Packages types.Packages
+	// Path is the root package's canonical path, "" when it has none. A
+	// test finds by it its package's declarations as a sibling package was
+	// built against them (types.Twins, Trace G8).
+	Path string
 
 	// Config is every config declaration's values (ADR 0071), read once by
 	// LoadConfig before the program starts.
