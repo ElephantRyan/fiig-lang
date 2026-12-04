@@ -4,6 +4,10 @@ import (
 	"context"
 	"sync"
 	"testing"
+
+	"fiig-lang/compiler/checker"
+	"fiig-lang/compiler/syntax"
+	"fiig-lang/compiler/types"
 )
 
 // kvProvider is a minimal real transactional capability — a plain
@@ -199,5 +203,39 @@ func TestTransactionAgainstNonTransactionalProviderFaults(t *testing.T) {
 	_, fault := in.Call(context.Background(), "doWrite", map[string]Value{"key": Str("a"), "value": Str("1")})
 	if fault == nil {
 		t.Fatal("got nil fault, want one: FuncProvider doesn't implement TransactionalProvider")
+	}
+}
+
+// Trace G3: another package's capability group gateway, called inside a
+// transaction block, joins the caller's transaction, so its write rolls
+// back with the caller's.
+func TestAnotherPackagesGatewayJoinsTheTransaction(t *testing.T) {
+	members := buildTestPackage(t, []*syntax.File{
+		mustParseFile(t, "capability Memberships {\n    gateway add(key: string) -> None requires KV {\n        return KV.set(key, \"member\");\n    }\n}"),
+	}, nil)
+	packages := types.Packages{"acme.members": members}
+	app := mustParseFile(t, "use acme.members.Memberships;\n\nworkflow acceptThenFault(key: string, fail: int) -> int {\n    transaction KV {\n        Memberships.add(key);\n        KV.set(\"used\", key);\n        return 1 / fail;\n    }\n}")
+	universe, _ := types.BuildUniverse([]*syntax.File{app})
+	kv := newKVProvider()
+	caps := NewCapabilityRegistry()
+	caps.Register("KV", kv)
+	in := New(universe, caps)
+	in.Imports = map[string]map[string]*types.Package{"acceptThenFault": checker.ResolveFileImports(app, packages)}
+	in.Groups = map[string]map[string]*types.GroupRef{"acceptThenFault": checker.ResolveFileGroups(app, packages)}
+
+	if _, fault := in.Call(context.Background(), "acceptThenFault", map[string]Value{"key": Str("b"), "fail": Int(1)}); fault != nil {
+		t.Fatalf("committing: %v", fault)
+	}
+	if got, _ := kv.Call(context.Background(), "get", []Value{Str("b")}); got != Str("member") {
+		t.Fatalf("b = %v, want the group's write committed", got)
+	}
+	if _, fault := in.Call(context.Background(), "acceptThenFault", map[string]Value{"key": Str("a"), "fail": Int(0)}); fault == nil {
+		t.Fatal("got nil fault, want one for division by zero")
+	}
+	if after, _ := kv.Call(context.Background(), "get", []Value{Str("a")}); after != (None{}) {
+		t.Errorf("a = %s, want the group's write rolled back", after)
+	}
+	if after, _ := kv.Call(context.Background(), "get", []Value{Str("used")}); after != Str("b") {
+		t.Errorf("used = %s, want b, the committed run's", after)
 	}
 }

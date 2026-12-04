@@ -38,6 +38,11 @@ so a program migrates once per release, and each is listed under
   `kafka`, `redis` and `s3` (ADR 0152; Trace G2).
 - **A test that reads an unfaked optional config says how to read None**:
   `fake C { field: None; }`, or a line `NAME=` in the `-env-file` (Trace G6).
+- **P4 says how to reach another package's gateway**: put it in a
+  capability group and call it as `Group.op(...)`, and that inside a
+  `transaction` block it joins the caller's transaction. A transaction
+  could always span two packages this way; the message didn't say so
+  (Trace G3).
 
 ## v0.1.0-alpha.4.2.1 (2026-12-03)
 

@@ -159,7 +159,7 @@ func (c *checker) checkImportNames(file *syntax.File, packages types.Packages) {
 		} else if pkg, tail, ok := groupImport(imp, packages); ok {
 			if d, found := pkg.Universe.Lookup(tail); found {
 				if _, isGateway := d.(*syntax.GatewayDecl); isGateway {
-					c.report(imp.Start, "P4", "gateway %q is not in a capability group, so it is private to its package; only a package's capability groups are reachable from outside it (ADR 0043 §5)", tail)
+					c.report(imp.Start, "P4", "gateway %q is not in a capability group, so it is private to its package; only a package's capability groups are reachable from outside it (ADR 0043 §5). Put it in one, `capability Name { gateway ... }`, and call it as `Name.op(...)`; inside a transaction block it joins the caller's transaction", tail)
 				} else {
 					c.report(imp.Start, "", "%q names a %s; an import names a package, or one of its capability groups, formulas groups, or config declarations", path, syntax.DeclKindName(d))
 				}

@@ -715,7 +715,7 @@ func (c *checker) inferQualifiedCall(fa *syntax.FieldAccess, args []syntax.Arg, 
 			c.refField(fa, decl, "")
 			qualifiedName := targetIdent.Name + "." + fa.Field
 			if _, isGateway := decl.(*syntax.GatewayDecl); isGateway {
-				c.report(start, "P4", "gateway %s is not in a capability group, so it is private to its package; only a package's capability groups are reachable from outside it (ADR 0043 §5)", qualifiedName)
+				c.report(start, "P4", "gateway %s is not in a capability group, so it is private to its package; only a package's capability groups are reachable from outside it (ADR 0043 §5). Put it in one, `capability Name { gateway ... }`, and call it as `Name.op(...)`; inside a transaction block it joins the caller's transaction", qualifiedName)
 				for _, a := range args {
 					c.inferExpr(a.Value, env)
 				}
