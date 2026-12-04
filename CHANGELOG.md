@@ -11,7 +11,7 @@ so a program migrates once per release, and each is listed under
 
 ### Added
 
-- **A program writes log lines** (ADR 0159, proposed): `Log.debug`,
+- **A program writes log lines** (ADR 0159): `Log.debug`,
   `Log.info` and `Log.warn` take a string and write it to the runtime's log
   at that level, as event `program`, with the request's id. `Log` is a local
   effect like `Clock`: activities, gateways, workflows and tests call it,

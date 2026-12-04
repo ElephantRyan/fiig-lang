@@ -1,8 +1,7 @@
 # ADR 0150: A Log an Aggregator Can Read
 
 Status: Accepted (2026-11-25, by the owner). Implemented the same day (see
-Implementation notes). Open question 1 answered by ADR 0159 (2026-12-04,
-proposed): `Log.debug/info/warn`, a local effect.
+Implementation notes). Open question 1 answered by ADR 0159 (2026-12-04): `Log.debug/info/warn`, a local effect.
 Date: 2026-11-25
 Answers: ADR 0128 open questions 1 (the calls behind a failed request) and 3
 (a structured log); improvement idea A3.

@@ -1,6 +1,6 @@
 # ADR 0159: A Program Writes Log Lines
 
-Status: Proposed. Implemented 2026-12-04 on alpha.4.3.
+Status: Accepted (2026-12-04, by the owner). Implemented 2026-12-04 on alpha.4.3.
 Date: 2026-12-04
 Answers: ADR 0150 open question 1; Trace GAPS G10.
 Amends: ADR 0042 (the closed primitive set gains `Log`), ADR 0068 §4 (local
