@@ -310,6 +310,12 @@ func (c *checker) checkExpect(s *syntax.ExpectStmt, env map[string]types.Type) {
 	if !c.inTest() {
 		c.report(s.Start, "T2", "expect is legal only in a test and its fakes (ADR 0091 §3)")
 	}
+	// ADR 0155: an expect's own == or != may compare Results, since
+	// asserting the outcome is handling it.
+	if b, ok := s.Cond.(*syntax.BinaryExpr); ok && (b.Op == syntax.OpEq || b.Op == syntax.OpNe) {
+		c.expectCompare = b
+		defer func() { c.expectCompare = nil }()
+	}
 	t := c.inferExpr(s.Cond, env)
 	if s.Pattern != nil {
 		// As a match arm does; the names it binds stay for the rest of

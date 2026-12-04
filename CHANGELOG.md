@@ -14,6 +14,9 @@ so a program migrates once per release, and each is listed under
 - **`S3.presignAt`** signs a link at a moment the caller chooses, so the
   same object's link stays the same URL and a browser's cache keeps it
   (ADR 0121, amended; Trace G6).
+- **A test's `expect` compares Results**: `expect f() == Ok(value);` and
+  `!=`. A `Result` is still not comparable anywhere else (ADR 0155; Trace
+  G4).
 
 ### Fixed
 

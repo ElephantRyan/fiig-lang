@@ -20,8 +20,9 @@ func (c *checker) checkComparable(e *syntax.BinaryExpr, left, right types.Type) 
 			return
 		}
 		// A Result is an outcome to handle, not data to inspect: match it
-		// and compare what's inside (ADR 0052, 2026-10-27).
-		if types.HoldsResult(t, c.resolveField) {
+		// and compare what's inside (ADR 0052, 2026-10-27). An expect's own
+		// comparison is that handling (ADR 0155).
+		if e != c.expectCompare && types.HoldsResult(t, c.resolveField) {
 			c.report(start, "M1", "%s is not comparable; it holds a Result, so match it and compare the value inside", t)
 			return
 		}

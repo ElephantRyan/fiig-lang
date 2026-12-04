@@ -811,6 +811,9 @@ type checker struct {
 	inFake  bool
 	fakes   map[string]fakeTarget
 	fakeOps map[string]bool
+	// expectCompare is the `expect a == b` (or !=) being checked, whose two
+	// sides may be Results (ADR 0155).
+	expectCompare *syntax.BinaryExpr
 	// inHelper is true while checking a private helper, which returns
 	// its own declared type even in a test's file.
 	inHelper bool

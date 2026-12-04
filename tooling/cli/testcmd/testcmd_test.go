@@ -656,3 +656,29 @@ test aHardSettingSavedWaitsForARestart {
 		t.Fatalf("a fake as a setting's env source: %d %+v", code, results)
 	}
 }
+
+// ADR 0155 (Trace G4): an expect compares a Result with == or !=, by
+// variant and the value inside, on both engines.
+func TestAnExpectComparesResults(t *testing.T) {
+	root := writePackage(t, withTests(map[string]string{
+		"tests/results.fiig": `test resultsCompare {
+    expect checkSize(3) == Ok(3);
+    expect checkSize(11) == Err(Problem.TooBig(10));
+    expect checkSize(3) != Ok(4);
+    expect checkSize(3) != Err(Problem.Blank);
+}
+
+test aWrongOutcomeFails {
+    expect checkSize(11) == Ok(11);
+}
+`,
+	}))
+	code, results := runJSON(t, root)
+	if code != 1 || results["resultsCompare"].Outcome != "pass" {
+		t.Fatalf("want resultsCompare to pass, got %d: %+v", code, results)
+	}
+	failed := results["aWrongOutcomeFails"]
+	if failed.Outcome == "pass" || len(failed.Failures) != 1 || !strings.Contains(failed.Failures[0].Left, "Err") {
+		t.Fatalf("want aWrongOutcomeFails to fail showing the Err, got %+v", failed)
+	}
+}
