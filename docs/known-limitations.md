@@ -62,10 +62,13 @@ doesn't have to discover them.
   fault when the database doesn't answer (ADR 0156).
   A whole transaction retries with `retry(attempts: N)` on the block
   (ADR 0088).
-- **No SQL whose shape depends on data.** The SQL text is a literal (Q1), so
-  a sort column or table chosen at run time has no form; an `IN` list of
-  varying length can bind one parameter with SQLite's `json_each(?)` (ADR
-  0082 open question 1).
+- **SQL whose shape depends on data is chosen from an enum.** The SQL text
+  is a literal (Q1); a sort column or table chosen at run time is spliced
+  from a string header field of an enum, `${sort.sql}` (ADR 0158), so it is
+  one of the texts the enum lists. A filter that adds or drops a `WHERE`
+  term is an enum of whole clauses, or a parameter that matches everything
+  (`? IS NULL OR name = ?`); an `IN` list of varying length binds one
+  parameter with SQLite's `json_each(?)` or Postgres's `= ANY(?)`.
 - **Other host capabilities are untyped.** `EmailSender`, `PaymentGateway`,
   and the like are held to a gateway's `requires` (B10, P7), but their
   arguments and results aren't checked; only `Database`'s are.

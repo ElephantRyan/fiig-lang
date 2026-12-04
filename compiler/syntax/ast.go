@@ -1205,6 +1205,11 @@ type CallExpr struct {
 	// context expects Result<..., DatabaseConflict> (ADR 0087 §1): the call
 	// returns its conflicts instead of faulting.
 	HandlesConflicts bool
+	// SQLTexts is every text a Database call's SQL can be when it splices
+	// an enum's header field (ADR 0158), one per combination of variants,
+	// for `fiig check -schema` to prepare; nil when it splices nothing, or
+	// when there are more than maxSQLTexts.
+	SQLTexts []string
 }
 
 // NotExpr is the prefix `not`, or `!` (ADR 0142 §3; grammar.md §5

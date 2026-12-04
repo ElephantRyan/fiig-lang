@@ -1,6 +1,8 @@
 package checker
 
 import (
+	"strings"
+
 	"fiig-lang/compiler/lexer"
 	"fiig-lang/compiler/syntax"
 	"fiig-lang/compiler/types"
@@ -194,8 +196,10 @@ func (c *checker) checkDatabaseArgs(call *syntax.CallExpr, op string, start lexe
 		}
 		if i == 0 {
 			c.checkExpected(a.Value, types.Primitive{Name: "string"}, env)
-			if !isSQLLiteral(a.Value) {
-				c.report(at, "Q1", "Database.%s's SQL text must be a string literal with no ${...}; pass each value as an argument after it, bound to a placeholder (ADR 0082 §3)", op)
+			if texts, ok := c.sqlTexts(a.Value, env); !ok {
+				c.report(at, "Q1", "Database.%s's SQL text must be a string literal whose only ${...} read an enum's string header field, such as ${sort.sql}; pass each value as an argument after it, bound to a placeholder (ADR 0082 §3, ADR 0158)", op)
+			} else {
+				call.SQLTexts = texts
 			}
 			continue
 		}
@@ -206,18 +210,92 @@ func (c *checker) checkDatabaseArgs(call *syntax.CallExpr, op string, start lexe
 	}
 }
 
-// isSQLLiteral is Q1: a string literal with no interpolated part.
-func isSQLLiteral(e syntax.Expr) bool {
+// maxSQLTexts bounds the texts one call's SQL is expanded to for -schema.
+const maxSQLTexts = 64
+
+// sqlTexts is Q1: whether e is a string literal whose interpolated parts,
+// if any, each read a string header field of an enum (ADR 0158), and, when
+// there are such parts, every text it can be. A header's values are
+// constants (ADR 0046 §4a), so the text is one of a fixed set, and no
+// value reaches it.
+func (c *checker) sqlTexts(e syntax.Expr, env map[string]types.Type) ([]string, bool) {
 	lit, ok := e.(*syntax.StringLit)
 	if !ok {
-		return false
+		return nil, false
 	}
+	texts, spliced := []string{""}, false
 	for _, part := range lit.Parts {
+		values := []string{part.Text}
 		if part.Interp != nil {
-			return false
+			var ok bool
+			if values, ok = c.enumSQL(part.Interp, env); !ok {
+				return nil, false
+			}
+			spliced = true
+		}
+		if texts == nil || len(texts)*len(values) > maxSQLTexts {
+			texts = nil
+			continue
+		}
+		var next []string
+		for _, t := range texts {
+			for _, v := range values {
+				next = append(next, t+v)
+			}
+		}
+		texts = next
+	}
+	if !spliced {
+		return nil, true
+	}
+	return texts, true
+}
+
+// enumSQL reports whether e is `x.field`, where x is an enum with a header
+// and field is one of its string fields, and returns the field's value on
+// each variant. The literal was already checked whole, so inferring x
+// again reports nothing new.
+func (c *checker) enumSQL(e syntax.Expr, env map[string]types.Type) ([]string, bool) {
+	fa, ok := e.(*syntax.FieldAccess)
+	if !ok {
+		return nil, false
+	}
+	n := len(c.diags)
+	t := c.inferExpr(fa.Target, env)
+	c.diags = c.diags[:n]
+	named, ok := t.(types.Named)
+	if !ok {
+		return nil, false
+	}
+	enum, ok := named.Decl.(*syntax.EnumDecl)
+	if !ok {
+		return nil, false
+	}
+	isString := false
+	for _, f := range enum.Header {
+		if q, ok := f.Type.(*syntax.QualifiedType); ok && f.Name == fa.Field && len(q.Path) == 1 && q.Path[0] == "string" && len(q.Args) == 0 {
+			isString = true
 		}
 	}
-	return true
+	if !isString {
+		return nil, false
+	}
+	var values []string
+	for _, v := range enum.Variants {
+		for _, a := range v.Values {
+			if a.Name != fa.Field {
+				continue
+			}
+			if lit, ok := a.Value.(*syntax.StringLit); ok {
+				var text strings.Builder
+				for _, p := range lit.Parts {
+					text.WriteString(p.Text) // a header value is a constant (ADR 0046 §4a)
+				}
+				values = append(values, text.String())
+			}
+		}
+	}
+	return values, true
 }
 
 // columnScalar is a type one column holds a value of (ADR 0082 §4, §7).

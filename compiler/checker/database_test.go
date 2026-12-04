@@ -102,7 +102,7 @@ func TestDatabaseMisuse(t *testing.T) {
     return 0;`, "Q3", "it is List<int>"},
 		{`    sql = "DELETE FROM shipments";
     return Database.execute(sql);`, "Q1", "must be a string literal"},
-		{`    return Database.execute("DELETE FROM shipments WHERE id = ${id}");`, "Q1", "no ${...}"},
+		{`    return Database.execute("DELETE FROM shipments WHERE id = ${id}");`, "Q1", "whose only ${...} read an enum's string header field"},
 		{`    return Database.execute("DELETE FROM shipments WHERE id = ?", [id]);`, "Q2", "List<string>"},
 		{`    return Database.execute("DELETE FROM shipments WHERE id = ?", id: id);`, "", "positional"},
 		{`    return Database.delete("shipments");`, "K1", `Database has no operation "delete"`},

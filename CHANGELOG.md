@@ -24,6 +24,10 @@ so a program migrates once per release, and each is listed under
   applies to every test of the package that doesn't fake the same target
   itself, so a capability most tests should see as down, or a config they
   all need, is faked once (ADR 0157; Trace G5).
+- **SQL whose shape depends on data**: a `Database` call's SQL text may
+  splice a string header field of an enum, `ORDER BY ${sort.sql}`, since
+  its values are constants; `fiig check -schema` prepares each text it can
+  be (ADR 0158; Trace's admin sort and filter).
 
 ### Fixed
 

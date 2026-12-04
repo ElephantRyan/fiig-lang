@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"fiig-lang/compiler/checker"
 	"fiig-lang/compiler/parser"
 	"fiig-lang/compiler/runtime"
 	"fiig-lang/compiler/syntax"
@@ -108,5 +109,38 @@ func TestMigrationsSQLiteCannotRunLeaveTheQueriesUnchecked(t *testing.T) {
 	res, err := schemacheck.Check(context.Background(), root, nil, queriesOf(t, "SELECT id FROM t"), runtime.FactoryRegistry{"sql": Factory})
 	if err != nil || len(res.Diagnostics) != 0 || !strings.Contains(res.Note, "the migrations don't apply to SQLite") {
 		t.Errorf("res = %+v, err = %v", res, err)
+	}
+}
+
+// ADR 0158: a query that splices an enum's header field is prepared once
+// for each text it can be, so a misspelt column in one variant is found.
+func TestEachTextAnEnumSpliceMakesIsPrepared(t *testing.T) {
+	root := schemaRoot(t, map[string]string{
+		"0001_accounts.sql": "CREATE TABLE account (id TEXT PRIMARY KEY, name TEXT NOT NULL)",
+	})
+	src := map[string]string{
+		"src/AccountSort.fiig": "enum AccountSort(sql: string) {\n    ByName(sql: \"lower(name)\"),\n    ByAge(sql: \"created_at\")\n}\n",
+		"src/Ids.fiig":         "gateway ids(sort: AccountSort) -> int\n    requires Database\n{\n    return Database.execute(\"DELETE FROM account WHERE id IN (SELECT id FROM account ORDER BY ${sort.sql} LIMIT 1)\");\n}\n",
+	}
+	diags, checked := checker.CheckSources(src, nil, "", nil)
+	if len(diags) != 0 {
+		t.Fatalf("check: %v", diags)
+	}
+	var files []*syntax.File
+	var paths []string
+	for _, p := range []string{"src/AccountSort.fiig", "src/Ids.fiig"} {
+		files = append(files, checked[p].File)
+		paths = append(paths, p)
+	}
+	queries := schemacheck.Queries(files, paths)
+	if len(queries) != 2 {
+		t.Fatalf("queries = %v, want one per variant", queries)
+	}
+	res, err := schemacheck.Check(context.Background(), root, nil, queries, runtime.FactoryRegistry{"sql": Factory})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Diagnostics) != 1 || !strings.Contains(res.Diagnostics[0].String(), "no such column: created_at") {
+		t.Fatalf("diagnostics = %v, want the ByAge variant's created_at", res.Diagnostics)
 	}
 }

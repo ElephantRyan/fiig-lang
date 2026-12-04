@@ -551,7 +551,7 @@ func (c *checker) inferCall(e *syntax.CallExpr, env map[string]types.Type) types
 		return c.inferJsonCall(call, member, env)
 	}
 	if fa, ok := e.Callee.(*syntax.FieldAccess); ok {
-		return c.inferQualifiedCall(fa, e.Args, start, env)
+		return c.inferQualifiedCall(e, fa, e.Args, start, env)
 	}
 
 	ident, ok := e.Callee.(*syntax.Ident)
@@ -646,7 +646,7 @@ func (c *checker) callDecl(decl syntax.Decl, name string, args []syntax.Arg, sta
 // (Database.queryOne(...)) when Target resolves to neither. No
 // capability-contract system exists yet (Milestone 5), so the last case
 // is deliberately unchecked rather than guessed at.
-func (c *checker) inferQualifiedCall(fa *syntax.FieldAccess, args []syntax.Arg, start lexer.Pos, env map[string]types.Type) types.Type {
+func (c *checker) inferQualifiedCall(call *syntax.CallExpr, fa *syntax.FieldAccess, args []syntax.Arg, start lexer.Pos, env map[string]types.Type) types.Type {
 	if pkg, enumDecl, ok := c.importedEnum(fa.Target, env); ok {
 		c.refField(fa.Target.(*syntax.FieldAccess), enumDecl, "")
 		c.refField(fa, enumDecl, fa.Field)
@@ -769,7 +769,7 @@ func (c *checker) inferQualifiedCall(fa *syntax.FieldAccess, args []syntax.Arg, 
 	if c.isNativeCapability(targetIdent.Name, env) {
 		c.checkPrimitiveCaller(targetIdent.Name, fa.Field, start)
 		if targetIdent.Name == types.DatabaseName {
-			return c.callDatabase(&syntax.CallExpr{Span: fa.Span, Callee: fa, Args: args}, fa.Field, nil, start, env)
+			return c.callDatabase(call, fa.Field, nil, start, env)
 		}
 	}
 	for _, a := range args {

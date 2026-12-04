@@ -308,9 +308,10 @@ foreclose it, since a model already names every column a query reads.
 
 ## Open questions
 
-1. **SQL whose shape depends on data.** A dynamic sort column or table
-   name has no form under Q1. Candidates: an enum whose text forms are
-   the allowed identifiers, or a separately named unsafe operation, as
+1. **SQL whose shape depends on data.** *(Answered by ADR 0158: an
+   enum's string header field may be spliced.)* A dynamic sort column or
+   table name has no form under Q1. Candidates: an enum whose text forms
+   are the allowed identifiers, or a separately named unsafe operation, as
    Prisma does.
 2. **An error channel.** *(Answered by ADR 0087: a call opts in to its
    conflicts by its context's type.)* `Result<T, DatabaseError>` for the failures a

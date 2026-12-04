@@ -37,8 +37,9 @@ type Validator interface {
 }
 
 // Queries is every `Database.queryOne`, `queryMany` and `execute` in files
-// whose first argument is a string with no interpolation (Q1 refuses the
-// rest). paths names each file, parallel to files.
+// whose first argument is a string literal (Q1 refuses the rest): its text,
+// or, when it splices an enum's header field, each text the checker
+// recorded it can be (ADR 0158). paths names each file, parallel to files.
 func Queries(files []*syntax.File, paths []string) []Query {
 	var out []Query
 	for i, f := range files {
@@ -68,14 +69,17 @@ func Queries(files []*syntax.File, paths []string) []Query {
 			if !ok {
 				return
 			}
+			start, _ := call.Args[0].Value.(syntax.Spanned).Bounds()
 			var sql strings.Builder
 			for _, part := range lit.Parts {
 				if part.Interp != nil {
+					for _, text := range call.SQLTexts {
+						out = append(out, Query{File: path, At: start, Method: fa.Field, SQL: text})
+					}
 					return
 				}
 				sql.WriteString(part.Text)
 			}
-			start, _ := call.Args[0].Value.(syntax.Spanned).Bounds()
 			out = append(out, Query{File: path, At: start, Method: fa.Field, SQL: sql.String()})
 		}
 		for _, body := range bodiesOf(f) {
