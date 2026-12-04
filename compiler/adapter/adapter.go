@@ -37,6 +37,32 @@ type Response struct {
 // internals for one three-line regex.
 var placeholderPattern = regexp.MustCompile(`\{(\w+)\}`)
 
+// QueryKeys maps each placeholder of a route's query region to the key
+// it is read by: `limit={pageSize}` maps pageSize to limit. A key is the
+// wire name and may be anything a URL allows, a keyword included; the
+// placeholder names the parameter (Trace G9).
+func QueryKeys(queryPart string) map[string]string {
+	keys := map[string]string{}
+	for _, pair := range strings.Split(queryPart, "&") {
+		key, value, ok := strings.Cut(pair, "=")
+		if !ok {
+			continue
+		}
+		if m := placeholderPattern.FindStringSubmatch(value); m != nil && m[0] == value {
+			keys[m[1]] = key
+		}
+	}
+	return keys
+}
+
+// queryKey is the key the query placeholder name is read by.
+func (p routePlan) queryKey(name string) string {
+	if k, ok := p.queryKeys[name]; ok {
+		return k
+	}
+	return name
+}
+
 func extractPlaceholders(s string) []string {
 	var names []string
 	for _, m := range placeholderPattern.FindAllStringSubmatch(s, -1) {
@@ -53,6 +79,9 @@ func extractPlaceholders(s string) []string {
 type routePlan struct {
 	pathNames  []string
 	queryNames []string
+	// queryKeys is the key each query placeholder is read by, by name:
+	// `limit={pageSize}` reads ?limit= into pageSize (Trace G9).
+	queryKeys  map[string]string
 	bodyArg    string // "" if this route has no body-bound argument
 	bodyType   types.Type
 	paramTypes map[string]types.Type
@@ -72,6 +101,7 @@ func planRoute(route *syntax.Route, isHTTP bool, u *types.Universe, in *runtime.
 		plan.pathNames = extractPlaceholders(pathPart)
 		if hasQuery {
 			plan.queryNames = extractPlaceholders(queryPart)
+			plan.queryKeys = QueryKeys(queryPart)
 		}
 	} else {
 		plan.pathNames = extractPlaceholders(route.Path)
@@ -184,7 +214,7 @@ func buildArgs(route *syntax.Route, plan routePlan, req request, u *types.Univer
 		case pathSet[name]:
 			src, what, key = req.path, "path value", name
 		case querySet[name]:
-			src, what, key = req.query, "query value", name
+			src, what, key = req.query, "query value", plan.queryKey(name)
 		case name == plan.bodyArg:
 			v, err := decodeBody(req, pt, u, in)
 			if err != nil {

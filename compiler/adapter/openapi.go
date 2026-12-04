@@ -149,7 +149,7 @@ func buildOperation(route *syntax.Route, r resolver) (map[string]any, error) {
 	}
 	for _, n := range plan.queryNames {
 		pt := paramType[n]
-		params = append(params, map[string]any{"name": n, "in": "query", "required": !runtime.IsOptional(pt), "schema": schemaFor(nonNone(pt), r)})
+		params = append(params, map[string]any{"name": plan.queryKey(n), "in": "query", "required": !runtime.IsOptional(pt), "schema": schemaFor(nonNone(pt), r)})
 	}
 	// ADR 0069 §1: header and cookie arguments, which OpenAPI has its own
 	// `in` for. A `T | None` argument is optional.

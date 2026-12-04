@@ -516,6 +516,10 @@ parameter in a route's target binds from exactly one of three sources:
   adapter kinds — chosen to match OpenAPI's own path-templating syntax
   ahead of Milestone 5's endpoint generation, rather than each context
   picking its own idiom.
+  A query key may differ from its placeholder: the key is what the
+  request is read by, the placeholder names the parameter
+  (`"?limit={pageSize}"` reads `?limit=` into `pageSize`; ADR 0021 as
+  amended, Trace G9), and a key may be read once.
 - The request body, for `POST`/`PUT`/`PATCH`/`QUERY` HTTP routes only:
   whichever single call argument isn't claimed by a path or query
   placeholder binds from the decoded body. `GET`/`DELETE` routes and every

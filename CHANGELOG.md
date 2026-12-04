@@ -11,6 +11,10 @@ so a program migrates once per release, and each is listed under
 
 ### Added
 
+- **A query key may differ from its placeholder** (ADR 0021 amended): the
+  key is what the request is read by and the placeholder names the
+  parameter, so `GET "/table?limit={pageSize}"` reads `?limit=` into
+  `pageSize`. A key may now be a keyword; OpenAPI lists the key (Trace G9).
 - **`S3.presignAt`** signs a link at a moment the caller chooses, so the
   same object's link stays the same URL and a browser's cache keeps it
   (ADR 0121, amended; Trace G6).
@@ -48,6 +52,12 @@ so a program migrates once per release, and each is listed under
   `fiig check` and then never matched (Trace G7). A model is bound whole
   with a name and its fields read: `expect lent.loan is loan;` then
   `loan.holder`.
+- **A fake reaches its package's code through a sibling package**: a test
+  whose call goes into another package of the module and back into its own
+  (`items.createItem` calling `search.sync`) now has its fakes, shared or
+  its own, stand in for its own package's configs and groups. The checker
+  called such a fake unreached (T5), and the run read the real config
+  (Trace G8).
 - **P4 says how to reach another package's gateway**: put it in a
   capability group and call it as `Group.op(...)`, and that inside a
   `transaction` block it joins the caller's transaction. A transaction

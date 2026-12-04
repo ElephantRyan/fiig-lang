@@ -3,7 +3,10 @@
 Status: Accepted. Amended by ADR 0069 (2026-11-04): A7 narrows: a body
 declared non-JSON (`consumes`) binds raw, as a `string` or `bytes`. Amended
 by ADR 0080 (2026-11-16): a route argument read from text may be an enum, by
-its text form.
+its text form. Amended 2026-12-04 (alpha.4.3, Trace G9): a query key may
+differ from its placeholder; the key is what the request is read by and the
+placeholder names the parameter, so `limit={pageSize}` reads `?limit=` into
+`pageSize`, and a key may be a keyword. A key read twice is an error.
 Date: 2026-10-03
 
 ## Context
@@ -46,6 +49,9 @@ segments:
 ```
 GET "/customers?role={role}" -> listCustomers(role: Role)
 ```
+
+The key is the wire name and the placeholder the parameter (amended,
+Trace G9): `GET "/table?limit={pageSize}"` reads `?limit=` into `pageSize`.
 
 Both path and query placeholders bind by name match against the route's
 call-argument list — this was always ADR 0009's stated rule for path

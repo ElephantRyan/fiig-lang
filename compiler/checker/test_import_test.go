@@ -59,11 +59,16 @@ func TestATestFilesHelpersReturn(t *testing.T) {
 	}
 }
 
-// abs-recommendations GAPS G32: a query key that differs from its
-// placeholder's name is an error, not a key that's never read.
-func TestQueryKeyMustMatchItsPlaceholder(t *testing.T) {
+// Trace G9: a query key may differ from its placeholder, and is what the
+// request is read by (abs-recommendations GAPS G32 made it an error while
+// it was never read). A key read twice is an error.
+func TestAQueryKeyMayDifferFromItsPlaceholder(t *testing.T) {
 	diags := checkSrc(t, "workflow page(size: int | None) -> int {\n    return 1;\n}", "adapter http api {\n    GET \"/items?limit={size}\" -> page(size: int | None)\n        produces \"application/json\";\n}")
-	wantDiag(t, diags, "", "query key \"limit\" takes its placeholder's name")
+	if len(diags) != 0 {
+		t.Fatalf("diags = %v, want none", diags)
+	}
+	diags = checkSrc(t, "workflow page(size: int | None, from: int | None) -> int {\n    return 1;\n}", "adapter http api {\n    GET \"/items?limit={size}&limit={from}\" -> page(size: int | None, from: int | None)\n        produces \"application/json\";\n}")
+	wantDiag(t, diags, "", "query key \"limit\" is read twice")
 }
 
 // abs-recommendations GAPS G35: a bare arm after Err(..) on a Result is
