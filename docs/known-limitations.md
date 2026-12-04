@@ -205,9 +205,11 @@ doesn't have to discover them.
   line into one. An application's `serve` block can't name one (O1), and
   `fiig serve` refuses one named on its command line. `fiig run <dir>
   <workflow>` runs the workflow a command names.
-- **fiig code can't write a log line** (ADR 0150 open question 1). The
-  runtime logs requests, faults and failed gateway calls, as text or as JSON
-  lines (`-log-format json`). fiig exports no spans or metrics
+- **A program's log line is text only** (ADR 0159): `Log.warn("...")`
+  writes no fields of its own beside the request's ids, and a failed test
+  doesn't show the lines its run wrote. The runtime logs requests, faults
+  and failed gateway calls, as text or as JSON lines (`-log-format json`).
+  fiig exports no spans or metrics
   (OpenTelemetry is open question 2), doesn't pass a trace on to the calls
   it makes, and samples nothing. Google Cloud's `severity` field isn't
   written.

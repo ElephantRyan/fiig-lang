@@ -792,3 +792,22 @@ test ownFakeReachesThroughItems {
 		t.Fatalf("want 2 passing tests and exit 0, got %d: %+v", code, results)
 	}
 }
+
+// ADR 0159 §5: a test reaches Log with no fake, and its lines go nowhere.
+func TestATestReachesLogAndWritesNothing(t *testing.T) {
+	root := writePackage(t, withTests(map[string]string{
+		"activities/note.fiig": `activity note(text: string) -> int {
+    Log.warn(text);
+    return 1;
+}
+`,
+		"tests/note.fiig": `test notes {
+    expect note("mail is down") == 1;
+}
+`,
+	}))
+	code, results := runJSON(t, root)
+	if code != 0 || len(results) != 1 {
+		t.Fatalf("want 1 passing test and exit 0, got %d: %+v", code, results)
+	}
+}

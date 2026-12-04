@@ -5,7 +5,9 @@ implemented (2026-11-04; see Implementation notes). §1, §3,
 and §6 accepted as drafted; §2 revised to an inclusive `Random.int(min,
 max)`, with named arguments on every builtin (§5); §4 revised: `Clock`
 and `Random` are local effects, called directly from activities and
-gateways, never from rules (amends ADR 0042).
+gateways, never from rules (amends ADR 0042). ADR 0159 (2026-12-04,
+proposed) adds `Log` as a third local effect, which a workflow may also
+call.
 Date: 2026-11-03
 Related: ADR 0010 (one capability per gateway), ADR 0029 (rule
 isolation), ADR 0042 (`Random` is in the closed primitive set; amended by

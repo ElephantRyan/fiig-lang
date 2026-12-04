@@ -26,6 +26,8 @@ var primitives = map[string]bool{
 	// as the field's type.
 	"Settings": true,
 	"Random":   true,
+	// ADR 0159: a program's own lines, written to the runtime's log.
+	"Log": true,
 }
 
 // IsPrimitive reports whether name is one of the closed primitive set.
@@ -37,6 +39,7 @@ func IsPrimitive(name string) bool { return primitives[name] }
 var localEffects = map[string]bool{
 	"Clock":  true,
 	"Random": true,
+	"Log":    true, // ADR 0159
 }
 
 // IsLocalEffect reports whether name is a local-effect primitive.

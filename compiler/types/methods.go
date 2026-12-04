@@ -150,6 +150,13 @@ var primitiveOps = map[string]map[string]Method{
 		"clear":  {[]Param{p("name", stringType), p("by", stringType)}, Generic{Name: "Result", Args: []Type{NoneType{}, SettingErrorType}}},
 		"source": {[]Param{p("name", stringType)}, SettingSourceType},
 	},
+	// ADR 0159 §2: a line at the runtime's level; no error, which is a
+	// fault's.
+	"Log": {
+		"debug": {[]Param{p("text", stringType)}, NoneType{}},
+		"info":  {[]Param{p("text", stringType)}, NoneType{}},
+		"warn":  {[]Param{p("text", stringType)}, NoneType{}},
+	},
 	"Random": { // ADR 0068 §2
 		"bytes": {[]Param{p("count", intType)}, bytesType},
 		"int":   {[]Param{p("min", intType), p("max", intType)}, intType},

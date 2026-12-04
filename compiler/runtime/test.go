@@ -176,6 +176,8 @@ func (in *Interp) RunTest(ctx context.Context, t *syntax.TestDecl) []TestFailure
 	if !hasRandom {
 		in.Capabilities.Register("Random", NewSeededRandomProvider(seed))
 	}
+	// ADR 0159 §5: a test's program lines go nowhere.
+	in.Capabilities.Register("Log", LogProvider{Discard: true})
 
 	var val Value
 	var returned bool

@@ -504,6 +504,19 @@ activity nextRetryDelay(attempt: int) -> int {
     return backoffDelay(attempt: attempt, jitter: Random.int(min: 0, max: 99));
 }
 
+// Log is one too (ADR 0159), and a workflow may write a line as well, since
+// a line returns nothing: Log.debug, Log.info, Log.warn. An error is a
+// fault, which the runtime logs.
+workflow forgetPassword(email: string) -> Result<None, AccountError> {
+    match (sendResetMail(email)) {
+        Ok(_) -> None,
+        Err(why) -> {
+            Log.warn("password reset mail failed: ${why}");
+        }
+    }
+    return Ok(None);
+}
+
 // Random.int includes both ends; Random.float() is in [0, 1);
 // Random.uuid() is a version 4 UUID; Clock.now() is Unix milliseconds.
 ```

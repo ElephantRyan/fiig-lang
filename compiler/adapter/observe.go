@@ -81,6 +81,7 @@ func (o Observer) Wrap(next http.Handler) http.Handler {
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		var faulted atomic.Bool
 		ctx := context.WithValue(r.Context(), requestIDKey, id)
+		ctx = runtime.WithLogFields(ctx, ids) // ADR 0159 §4
 		ctx = context.WithValue(ctx, faultSinkKey, func(f *runtime.Fault) {
 			faulted.Store(true)
 			fields := append(append([]logging.Field(nil), ids...), logging.F("detail", f.Message))

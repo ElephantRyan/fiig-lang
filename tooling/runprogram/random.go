@@ -49,6 +49,9 @@ func RegisterDefaults(caps *runtime.CapabilityRegistry) {
 	if _, configured := caps.Lookup("Clock"); !configured {
 		caps.Register("Clock", runtime.ClockProvider{Clock: runtime.RealClock{}})
 	}
+	if _, configured := caps.Lookup("Log"); !configured {
+		caps.Register("Log", runtime.LogProvider{}) // ADR 0159
+	}
 }
 
 // RefuseSeededRandom is `fiig serve`'s check that a seeded Random, whose

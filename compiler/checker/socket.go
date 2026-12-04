@@ -47,6 +47,16 @@ func (c *checker) checkPrimitiveCaller(name, op string, start lexer.Pos) {
 		c.report(start, "T2", "Clock.sleep is for tests, where it moves the test clock forward (ADR 0091 §5); program code doesn't sleep. To wait before trying again, use retry (ADR 0014); to run later, use a schedule adapter (ADR 0112)")
 		return
 	}
+	// ADR 0159 §3: a log line returns nothing, so a workflow stays
+	// repeatable; a rule, formula or conversion stays pure.
+	if name == "Log" {
+		switch c.callerKind {
+		case kindActivity, kindGateway, kindTest, kindWorkflow:
+		default:
+			c.report(start, "B10", "a %s may not call Log.%s; it stays pure, so return what happened and let the activity or workflow that calls it log (ADR 0159 §3)", c.callerKind, op)
+		}
+		return
+	}
 	if capability.IsLocalEffect(name) {
 		switch c.callerKind {
 		case kindActivity, kindGateway, kindTest:

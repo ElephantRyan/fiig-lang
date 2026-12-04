@@ -78,6 +78,8 @@ const (
 	EventStream    = "stream"
 	EventLifecycle = "lifecycle"
 	EventRuntime   = "runtime"
+	// EventProgram is a program's own line (ADR 0159).
+	EventProgram = "program"
 )
 
 // Field is one of an event's own fields. A nil Value, or an empty string,
@@ -186,6 +188,30 @@ func (l *Logger) Log(level Level, event, text string, fields ...Field) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.w.Write(b.Bytes())
+}
+
+// Program writes a program's own line (ADR 0159 §4): as text,
+// `log <level>: <text>` and the fields' values as key=value; as JSON,
+// msg is the text as written.
+func (l *Logger) Program(level Level, text string, fields ...Field) {
+	if l != nil && level < l.level {
+		return
+	}
+	line := "log " + level.String() + ": " + text
+	for _, f := range fields {
+		if s, ok := f.Value.(string); ok && s != "" && f.Key == "requestId" {
+			line += " id=" + s
+		}
+	}
+	if l == nil || l.format == Text {
+		if l == nil {
+			log.Print(line)
+		} else {
+			l.text(line)
+		}
+		return
+	}
+	l.Log(level, EventProgram, text, fields...)
 }
 
 // Logf is Log with the text formatted.
