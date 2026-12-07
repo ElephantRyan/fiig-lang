@@ -45,6 +45,7 @@ func listOf(elem types.Type) types.Type {
 // inferred and compared like any other expression.
 func (c *checker) checkListLit(lit *syntax.ListLit, expected types.Type, env map[string]types.Type) {
 	if elem, ok := listElem(expected); ok {
+		c.recordType(lit, listOf(elem))
 		for _, e := range lit.Elems {
 			c.checkExpected(e, elem, env)
 		}
@@ -56,6 +57,7 @@ func (c *checker) checkListLit(lit *syntax.ListLit, expected types.Type, env map
 		return
 	}
 	got := c.inferListLit(lit, env)
+	c.recordType(lit, got)
 	if expected == nil || types.AssignableTo(got, expected) {
 		return
 	}

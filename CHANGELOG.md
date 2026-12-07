@@ -220,3 +220,8 @@ record's key and headers.
 - A run reads its own setting saves (ADR 0140 §3): a request that saves a
   setting and then reads it gets the new value, as `fiig test` already
   did. A test is now one run, like a request (Hearsay G75).
+- Hovering in the editor shows the type of an expression that takes it
+  from where it's used: `[]` and `[:]`, `Ok(...)` and `Err(...)`, a number
+  where it lands (`24 * 60` in a decimal is a decimal), and a `match`
+  used as a value. The checker now records every value expression's type,
+  which a compiler to typed code needs (ADR 0154; fiig-bench PLAN step 3a).

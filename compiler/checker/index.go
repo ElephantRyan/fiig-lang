@@ -16,6 +16,11 @@ import (
 type Index struct {
 	Refs  []Ref
 	Types []TypeAt
+	// Exprs is every value expression's type, by node, as go/types.Info's
+	// Types is: what a compiler that lowers fiig to typed code reads (ADR
+	// 0154 tiers 2 and 4).
+	Exprs map[syntax.Expr]types.Type
+	at    map[syntax.Expr]int // an expression's place in Types
 }
 
 // Ref is a name as written, Start to End, and the declaration it names:
@@ -68,9 +73,19 @@ func (c *checker) refField(e *syntax.FieldAccess, decl syntax.Decl, member strin
 	c.ref(start, e.Field, decl, member)
 }
 
-// recordType keeps an expression's type for hover.
+// recordType keeps an expression's type, for hover and for a compiler. A
+// second record of e replaces the first: a constant is typed once alone,
+// and again where it lands.
 func (c *checker) recordType(e syntax.Expr, t types.Type) {
 	if c.index == nil || t == nil {
+		return
+	}
+	if c.index.Exprs == nil {
+		c.index.Exprs, c.index.at = map[syntax.Expr]types.Type{}, map[syntax.Expr]int{}
+	}
+	c.index.Exprs[e] = t
+	if i, ok := c.index.at[e]; ok {
+		c.index.Types[i].Type = t
 		return
 	}
 	sp, ok := e.(syntax.Spanned)
@@ -81,7 +96,18 @@ func (c *checker) recordType(e syntax.Expr, t types.Type) {
 	if start.Line == 0 {
 		return
 	}
+	c.index.at[e] = len(c.index.Types)
 	c.index.Types = append(c.index.Types, TypeAt{Start: start, End: end, Type: t})
+}
+
+// typed reports whether e's type is recorded, and is true when nothing is
+// being recorded.
+func (c *checker) typed(e syntax.Expr) bool {
+	if c.index == nil {
+		return true
+	}
+	_, ok := c.index.Exprs[e]
+	return ok
 }
 
 // recordTypeRefs records every declaration a written type names:

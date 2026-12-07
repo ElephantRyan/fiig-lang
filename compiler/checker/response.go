@@ -82,6 +82,7 @@ func (c *checker) checkResponseArms(route *syntax.Route, wd *syntax.WorkflowDecl
 		c.bindPattern(arm.Pattern, ret, env)
 		switch v := arm.Value.(type) {
 		case *syntax.StatusResponse:
+			c.checkExpected(v.Code, intType, env)
 			if isHTTP {
 				c.checkStatusConstants(v.Code, v.Body)
 			}
@@ -89,6 +90,7 @@ func (c *checker) checkResponseArms(route *syntax.Route, wd *syntax.WorkflowDecl
 				c.checkProducedBody(route, c.inferExpr(v.Body, env), v.Body)
 			}
 		case *syntax.ExitResponse:
+			c.checkExpected(v.Code, intType, env)
 			if v.Body != nil {
 				c.inferExpr(v.Body, env)
 			}

@@ -48,7 +48,9 @@ func (c *checker) checkExpectedJson(e syntax.Expr, expected types.Type, env map[
 			return false
 		}
 		c.checkJsonDecode(call, expected, env)
-		c.checkTryError(try, types.Generic{Name: "Result", Args: []types.Type{expected, types.JsonErrorType}})
+		decoded := types.Generic{Name: "Result", Args: []types.Type{expected, types.JsonErrorType}}
+		c.recordType(call, decoded)
+		c.checkTryError(try, decoded)
 		return true
 	}
 	call, member, ok := jsonCall(e, env)

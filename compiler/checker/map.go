@@ -38,6 +38,7 @@ func mapOf(key, val types.Type) types.Type {
 // its types.
 func (c *checker) checkMapLit(lit *syntax.MapLit, expected types.Type, env map[string]types.Type) {
 	if key, val, ok := mapTypes(expected); ok {
+		c.recordType(lit, mapOf(key, val))
 		for _, en := range lit.Entries {
 			c.checkExpected(en.Key, key, env)
 			c.checkExpected(en.Value, val, env)
@@ -49,6 +50,7 @@ func (c *checker) checkMapLit(lit *syntax.MapLit, expected types.Type, env map[s
 		return
 	}
 	got := c.inferMapLit(lit, env)
+	c.recordType(lit, got)
 	if expected == nil || types.AssignableTo(got, expected) {
 		return
 	}

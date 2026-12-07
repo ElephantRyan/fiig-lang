@@ -344,6 +344,7 @@ func (c *checker) checkSegmentLiteral(seg syntax.Segment) {
 			c.report(lit.Start, "A14", "a string literal segment needs utf8, not %s", enc.Name)
 			return
 		}
+		c.recordType(lit, types.Primitive{Name: "string"})
 		text, plain := plainText(lit)
 		if !plain {
 			c.report(lit.Start, "A14", "a string literal in a pattern cannot interpolate")
@@ -376,6 +377,7 @@ func (c *checker) checkSize(e syntax.Expr, bound map[string]bool) {
 	if _, ok := c.landConstant(e, intType); ok {
 		return
 	}
+	c.recordType(e, intType)
 	switch e := e.(type) {
 	case *syntax.Ident:
 		if !bound[e.Name] {

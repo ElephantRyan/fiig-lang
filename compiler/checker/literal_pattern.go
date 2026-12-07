@@ -68,6 +68,9 @@ func isFloatOrDecimal(t types.Type) bool {
 
 // checkLiteralPattern is A1 for a literal pattern against its subject.
 func (c *checker) checkLiteralPattern(p *syntax.LiteralPattern, subject types.Type) {
+	if p.Lit != nil {
+		c.recordType(p.Lit, literalPrim(p))
+	}
 	if literalFits(subject, literalPrim(p)) {
 		return
 	}

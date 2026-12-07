@@ -17,9 +17,19 @@ import (
 // ordinary inferExpr + AssignableTo for anything else. expected == nil
 // means "no expectation" (a non-producing position) — still infers e for
 // its own errors, just doesn't compare the result to anything.
+//
+// e's type is recorded (recordType): its own when it has one, or else
+// the type the context gives it, as `[]` and `match` take theirs.
 func (c *checker) checkExpected(e syntax.Expr, expected types.Type, env map[string]types.Type) {
+	c.checkExpectedOnly(e, expected, env)
+	if expected != nil && !c.typed(e) {
+		c.recordType(e, expected)
+	}
+}
+
+func (c *checker) checkExpectedOnly(e syntax.Expr, expected types.Type, env map[string]types.Type) {
 	if sp, ok := e.(*syntax.SavepointExpr); ok {
-		c.checkSavepoint(sp, expected, env)
+		c.recordType(sp, c.checkSavepoint(sp, expected, env))
 		return
 	}
 	if m, ok := e.(*syntax.MatchExpr); ok && expected != nil {
@@ -51,6 +61,7 @@ func (c *checker) checkExpected(e syntax.Expr, expected types.Type, env map[stri
 		}
 		if ident, ok := call.Callee.(*syntax.Ident); ok && ident.Name == types.HttpResponseName {
 			got := c.checkHttpResponse(call, expected, env)
+			c.recordType(call, got)
 			if expected != nil && !types.AssignableTo(got, expected) {
 				start, _ := call.Bounds()
 				c.report(start, "A1", "type mismatch: got %s, expected %s", got, expected)
@@ -90,6 +101,7 @@ func (c *checker) checkOkErr(call *syntax.CallExpr, which string, expected types
 		}
 		return
 	}
+	c.recordType(call, result)
 	want := result.Args[0]
 	if which == "Err" {
 		want = result.Args[1]
@@ -177,6 +189,7 @@ func (c *checker) inferExprType(e syntax.Expr, env map[string]types.Type) types.
 	case *syntax.ListForm:
 		return c.inferListForm(e, env)
 	case *syntax.RetryExpr:
+		c.checkExpected(e.Attempts, intType, env)
 		c.checkRetry(e)
 		return c.inferBody(e.Body, env)
 	default:

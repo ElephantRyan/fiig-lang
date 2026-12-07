@@ -69,7 +69,11 @@ func (c *checker) landConstant(e syntax.Expr, want types.Type) (types.Type, bool
 	} else {
 		e.(syntax.ConstRoot).SetConstant(&landed)
 	}
-	return types.Primitive{Name: target}, true
+	t := types.Primitive{Name: target}
+	// The value is folded on e, and every part of it is a constant of the
+	// same type, as `24 * 60 * 60` landing in a decimal is decimals.
+	syntax.WalkExpr(e, func(part syntax.Expr) { c.recordType(part, t) })
+	return t, true
 }
 
 // constantTarget picks the type a constant of kind lands as in want.

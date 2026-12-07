@@ -80,6 +80,7 @@ func (c *checker) checkExpectedMapErr(e syntax.Expr, expected types.Type, env ma
 	}
 	if viaTry {
 		got := c.inferMapErr(form, expected, env)
+		c.recordType(form, got)
 		c.checkTryError(try, got)
 		if g, ok := got.(types.Generic); ok && len(g.Args) == 2 && !isUnknown(g.Args[0]) && !types.AssignableTo(g.Args[0], expected) {
 			start, _ := form.Bounds()
