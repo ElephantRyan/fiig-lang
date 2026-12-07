@@ -328,13 +328,15 @@ func (r *StreamRunner) decide(ctx context.Context, d runtime.Delivery) Dispositi
 	}
 	var arg runtime.Value = runtime.Bytes{B: d.Payload}
 	if !isBytes(r.argType) {
-		raw, err := runtime.ReadJSON(d.Payload)
-		if err != nil {
-			return halt("its payload isn't JSON (%v); bind the element as bytes to dead-letter payloads like it (ADR 0111 §4)", err)
-		}
-		decoded, err := r.in.DecodeBodyJSON(raw, r.argType)
-		if err != nil {
-			return halt("its payload doesn't decode into %s: %v; bind the element as bytes to dead-letter payloads like it (ADR 0111 §4)", r.argType, err)
+		decoded, fast := r.in.DecodeBodyFast(d.Payload, r.argType)
+		if !fast {
+			raw, err := runtime.ReadJSON(d.Payload)
+			if err != nil {
+				return halt("its payload isn't JSON (%v); bind the element as bytes to dead-letter payloads like it (ADR 0111 §4)", err)
+			}
+			if decoded, err = r.in.DecodeBodyJSON(raw, r.argType); err != nil {
+				return halt("its payload doesn't decode into %s: %v; bind the element as bytes to dead-letter payloads like it (ADR 0111 §4)", r.argType, err)
+			}
 		}
 		arg = decoded
 		if r.route.Key != nil {

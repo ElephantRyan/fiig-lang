@@ -52,9 +52,9 @@ func (in *Interp) callJsonWith(e *syntax.CallExpr, member string, eval argEval) 
 		var err error
 		switch v := vals[0].(type) {
 		case Str:
-			raw, err = readJSON([]byte(v))
+			return decodeResultOf(in.decodeJSONBytes([]byte(v), into))
 		case Bytes:
-			raw, err = readJSON(v.B)
+			return decodeResultOf(in.decodeJSONBytes(v.B, into))
 		default:
 			// A JsonValue (§4). One whose Number text isn't a number was
 			// built by the program, so it is a defect, as encoding it is.
@@ -71,6 +71,14 @@ func (in *Interp) callJsonWith(e *syntax.CallExpr, member string, eval argEval) 
 		return Result{Ok: false, Value: jsonError(err)}, false, nil
 	}
 	return nil, false, Faultf("the prelude json group has no member %q", member)
+}
+
+// decodeResultOf is json.decode's Result for what decoding returned.
+func decodeResultOf(v Value, err error) (Value, bool, *Fault) {
+	if err != nil {
+		return Result{Ok: false, Value: jsonError(err)}, false, nil
+	}
+	return Result{Ok: true, Value: v}, false, nil
 }
 
 // ParamType resolves one of d's parameter types where d is declared: its

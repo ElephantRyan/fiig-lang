@@ -71,6 +71,11 @@ type Interp struct {
 	// compiled is each declaration body run so far, compiled (ADR 0115
 	// §4), by *syntax.Block.
 	compiled sync.Map
+
+	// jsonDecoders is each type's JSON decoder (jsoncodec.go), by
+	// jsonDecoderKey; jsonBuildMu is held while one is built.
+	jsonDecoders sync.Map
+	jsonBuildMu  sync.Mutex
 	// walkOnly runs bodies with evalBlock instead, for tests that compare
 	// the two.
 	walkOnly bool

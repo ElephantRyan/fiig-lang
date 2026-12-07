@@ -184,7 +184,15 @@ func httpRouteHandler(route *syntax.Route, plan routePlan, u *types.Universe, in
 				lim.bodyError(w, r, err)
 				return
 			}
-			if req.bodyIsJSON {
+			if req.bodyIsJSON && in != nil {
+				// JSON that fits the body's type is decoded here, in one
+				// pass (ADR 0154 tier 3); anything else is read as before,
+				// so a syntax error is the same 400.
+				if v, ok := in.DecodeBodyFast(raw, plan.bodyType); ok {
+					req.bodyValue = v
+				}
+			}
+			if req.bodyIsJSON && req.bodyValue == nil {
 				parsed, err := runtime.ReadJSON(raw)
 				if err != nil {
 					writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("invalid request body: %v", err)})

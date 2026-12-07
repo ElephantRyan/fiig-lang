@@ -170,8 +170,12 @@ type request struct {
 	path, query, header, cookie valueSource
 	bodyJSON                    any
 	bodyRaw                     []byte
-	bodyIsJSON                  bool
-	principals                  map[string]runtime.Value // settled (ADR 0137)
+	// bodyValue is the body already decoded, when the interpreter's
+	// decoder for its type read it in one pass (ADR 0154 tier 3); bodyJSON
+	// is unset then.
+	bodyValue  runtime.Value
+	bodyIsJSON bool
+	principals map[string]runtime.Value // settled (ADR 0137)
 }
 
 // buildArgs resolves every one of route's arguments into a runtime.Value:
@@ -252,6 +256,9 @@ func isBytes(t types.Type) bool {
 // for a JSON route binding bytes (ADR 0077).
 func decodeBody(req request, t types.Type, u *types.Universe, in *runtime.Interp) (runtime.Value, error) {
 	if req.bodyIsJSON {
+		if req.bodyValue != nil {
+			return req.bodyValue, nil
+		}
 		if in != nil {
 			return in.DecodeBodyJSON(req.bodyJSON, t)
 		}

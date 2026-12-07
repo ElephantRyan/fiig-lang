@@ -225,6 +225,18 @@ func (r *jsonReader) array(depth int) (any, error) {
 // U+FFFD, as encoding/json and most decoders do, since a fiig string holds
 // UTF-8.
 func (r *jsonReader) string() (string, error) {
+	// Most strings have no escapes: copy those in one piece.
+	for i := r.at + 1; i < len(r.data); i++ {
+		c := r.data[i]
+		if c == '"' {
+			s := string(r.data[r.at+1 : i])
+			r.at = i + 1
+			return s, nil
+		}
+		if c == '\\' || c < 0x20 {
+			break
+		}
+	}
 	r.at++ // '"'
 	var b strings.Builder
 	for {

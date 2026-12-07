@@ -668,7 +668,7 @@ func writeBodyJSON(b *bytes.Buffer, v Value) error {
 func writeJSONValue(b *bytes.Buffer, v Value, base64url bool) error {
 	switch v := v.(type) {
 	case Int:
-		b.WriteString(strconv.FormatInt(int64(v), 10))
+		b.Write(strconv.AppendInt(b.AvailableBuffer(), int64(v), 10))
 	case Float:
 		b.WriteString(v.String())
 	case Decimal:
@@ -686,16 +686,38 @@ func writeJSONValue(b *bytes.Buffer, v Value, base64url bool) error {
 	case None:
 		b.WriteString("null")
 	case List:
-		return writeJSONArray(b, len(v.Elems), func(i int) error { return writeJSONValue(b, v.Elems[i], base64url) })
+		b.WriteByte('[')
+		for i, e := range v.Elems {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			if err := writeJSONValue(b, e, base64url); err != nil {
+				return err
+			}
+		}
+		b.WriteByte(']')
 	case Map:
 		return writeJSONMap(b, v, base64url)
 	case Record:
-		var members []bodyMember
 		if v.Decl != nil {
-			for _, f := range v.Decl.AllFields() {
-				members = append(members, bodyMember{f.JSONName(), v.Fields[f.Name], f.Base64URL})
+			// A model's fields in order, written as writeJSONObject would,
+			// without building its members first (ADR 0154 tier 3).
+			b.WriteByte('{')
+			for i, f := range v.Decl.AllFields() {
+				if i > 0 {
+					b.WriteByte(',')
+				}
+				writeJSONString(b, f.JSONName())
+				b.WriteByte(':')
+				if err := writeJSONValue(b, v.Fields[f.Name], f.Base64URL); err != nil {
+					return err
+				}
 			}
-		} else {
+			b.WriteByte('}')
+			return nil
+		}
+		var members []bodyMember
+		{
 			names := make([]string, 0, len(v.Fields))
 			for n := range v.Fields {
 				names = append(names, n)
@@ -835,6 +857,16 @@ func writeJSONString(b *bytes.Buffer, s string) {
 	const hex = "0123456789abcdef"
 	b.WriteByte('"')
 	for i := 0; i < len(s); {
+		// A run of printable ASCII needing no escape goes in one piece.
+		j := i
+		for j < len(s) && s[j] >= 0x20 && s[j] < utf8.RuneSelf && s[j] != '"' && s[j] != '\\' {
+			j++
+		}
+		if j > i {
+			b.WriteString(s[i:j])
+			i = j
+			continue
+		}
 		c, size := utf8.DecodeRuneInString(s[i:])
 		switch {
 		case c == '"' || c == '\\':
