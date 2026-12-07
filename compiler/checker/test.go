@@ -138,6 +138,7 @@ func (c *checker) checkTestDecl(d *syntax.TestDecl) {
 	c.addSharedFakes(d, seen)
 	c.callerKind = kindTest
 	c.tryTarget = nil
+	defer c.recordLanes(d.Body)()
 	c.checkBlock(d.Body, types.Unknown{}, map[string]types.Type{}, false)
 }
 

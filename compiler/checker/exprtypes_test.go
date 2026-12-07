@@ -298,3 +298,49 @@ func TestContextGivesAnExpressionItsType(t *testing.T) {
 		}
 	}
 }
+
+// ADR 0161 §1: a checked declaration's body carries each local's and each
+// value expression's lane, whether or not anyone asked for an index.
+func TestACheckedBodyCarriesItsLanes(t *testing.T) {
+	src := `rule lanes(n: int, label: string) -> bool {
+    total: float = 0.0;
+    for (i in [1, 2]) {
+        total = total + 1.5;
+    }
+    done = n > 2;
+    return done;
+}`
+	diags, checked := checker.CheckSources(map[string]string{"lanes.fiig": src}, nil, "", nil)
+	if len(diags) > 0 {
+		t.Fatalf("diagnostics: %v", diags)
+	}
+	body := checked["lanes.fiig"].File.Decls[0].(*syntax.RuleDecl).Body
+	if body.Lanes == nil {
+		t.Fatal("the body has no lanes")
+	}
+	locals := map[string]syntax.Lane{}
+	for at, lane := range body.Lanes.Locals {
+		locals[at.Name] = lane
+	}
+	for name, want := range map[string]syntax.Lane{
+		"n": syntax.LaneInt, "label": syntax.LaneValue, "total": syntax.LaneFloat,
+		"i": syntax.LaneInt, "done": syntax.LaneBool,
+	} {
+		if locals[name] != want {
+			t.Errorf("local %s: lane %s, want %s", name, locals[name], want)
+		}
+	}
+	exprs := map[string]syntax.Lane{}
+	for e, lane := range body.Lanes.Exprs {
+		start, end := e.(syntax.Spanned).Bounds()
+		exprs[src[start.Offset:end.Offset]] = lane
+	}
+	for text, want := range map[string]syntax.Lane{
+		"total + 1.5": syntax.LaneFloat, "1.5": syntax.LaneFloat, "n > 2": syntax.LaneBool,
+		"[1, 2]": syntax.LaneValue, "2": syntax.LaneInt,
+	} {
+		if exprs[text] != want {
+			t.Errorf("%s: lane %s, want %s", text, exprs[text], want)
+		}
+	}
+}

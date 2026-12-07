@@ -314,6 +314,7 @@ func (c *checker) bindBytesPattern(p *syntax.BytesPattern, subject types.Type, e
 		default:
 			bound[seg.Name] = true
 			env[seg.Name] = encodingType(enc)
+			c.recordLocal(seg.Name, env[seg.Name], seg.Start)
 		}
 	}
 	c.alignEnd(a, p.Start)

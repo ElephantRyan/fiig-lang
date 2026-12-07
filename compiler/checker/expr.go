@@ -95,10 +95,18 @@ func (c *checker) checkOkErr(call *syntax.CallExpr, which string, expected types
 	if !ok || result.Name != "Result" || len(result.Args) != 2 {
 		// Ok/Err used somewhere that doesn't expect a Result isn't attested
 		// anywhere in the corpus — infer args loosely rather than guess a
-		// diagnostic shape nothing exercises.
+		// diagnostic shape nothing exercises. (A `concurrent` block's
+		// `return Ok(x)` is checked here.) It is a Result of the one side
+		// it gives.
+		var got types.Type = types.Unknown{}
 		for _, a := range call.Args {
-			c.inferExpr(a.Value, env)
+			got = c.inferExpr(a.Value, env)
 		}
+		args := []types.Type{got, types.Unknown{}}
+		if which == "Err" {
+			args[0], args[1] = args[1], args[0]
+		}
+		c.recordType(call, types.Generic{Name: "Result", Args: args})
 		return
 	}
 	c.recordType(call, result)

@@ -720,6 +720,9 @@ type checker struct {
 	// index receives what this check resolves, for tooling (ADR 0089 §4);
 	// nil when nobody asked.
 	index *Index
+	// lanes receives the lanes of the declaration body being checked (ADR
+	// 0161 §1); nil outside one.
+	lanes *syntax.Lanes
 
 	// universe is the scope names resolve in: the package Universe, or the
 	// current file's scope when it has a private block (ADR 0054).
@@ -1396,6 +1399,9 @@ func (c *checker) findPrivateType(t syntax.Type, where string) {
 // resolved return type. A nil body (a native formula, ADR 0049 §2.4) checks
 // the signature alone.
 func (c *checker) checkCallable(params []syntax.Param, retType syntax.Type, body *syntax.Block) types.Type {
+	if body != nil {
+		defer c.recordLanes(body)()
+	}
 	env := map[string]types.Type{}
 	for _, p := range params {
 		env[p.Name] = c.checkPublicType(p.Type)

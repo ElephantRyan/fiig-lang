@@ -39,6 +39,7 @@ func (c *checker) landConstant(e syntax.Expr, want types.Type) (types.Type, bool
 	}
 	if err != nil {
 		c.report(err.At, "", "%s", err.Msg)
+		syntax.WalkExpr(e, func(part syntax.Expr) { c.recordType(part, types.Unknown{}) })
 		return types.Unknown{}, true
 	}
 	target := constantTarget(v.Kind, want)

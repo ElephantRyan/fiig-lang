@@ -81,10 +81,10 @@ func (in *Interp) compiledBody(params []syntax.Param, body *syntax.Block) *cbody
 	if c, ok := in.compiled.Load(body); ok {
 		return c.(*cbody)
 	}
-	r := &resolver{}
+	r := &resolver{lanes: body.Lanes}
 	names := r.open()
 	for _, p := range params {
-		r.declare(p.Name, false)
+		r.declare(p.Start, p.Name, false)
 	}
 	block := compileStmts(body, true, r)
 	r.close()
@@ -98,7 +98,7 @@ func (in *Interp) compiledTestBody(body *syntax.Block) *cbody {
 	if c, ok := in.compiled.Load(body); ok {
 		return c.(*cbody)
 	}
-	r := &resolver{}
+	r := &resolver{lanes: body.Lanes}
 	names := r.open()
 	block := compileStmts(body, false, r)
 	r.close()
@@ -199,7 +199,7 @@ func compileBinding(s *syntax.Binding, r *resolver) cstmt {
 	slot, reassignable := r.find(name)
 	reassigns := !typed && slot >= 0 && reassignable
 	if !reassigns {
-		slot = r.declare(name, typed)
+		slot = r.declare(s.Start, name, typed)
 	}
 	// Each closure writes the slot itself, rather than through another
 	// closure, since a binding runs on every loop iteration.
@@ -343,9 +343,9 @@ func compileFor(s *syntax.ForStmt, r *resolver) cstmt {
 	iterable := compileExpr(s.Iterable, r)
 	// The loop variable and the body's names share one scope.
 	names := r.open()
-	varSlot, valueSlot := r.declare(s.Var, false), -1
+	varSlot, valueSlot := r.declare(s.Start, s.Var, false), -1
 	if s.Value != "" {
-		valueSlot = r.declare(s.Value, false)
+		valueSlot = r.declare(s.Start, s.Value, false)
 	}
 	body := compileStmts(s.Body, false, r)
 	r.close()
@@ -502,6 +502,7 @@ func constExpr(v Value) cexpr {
 }
 
 func compileExpr(e syntax.Expr, r *resolver) cexpr {
+	r.exprLane(e)
 	if v, ok := constValue(e); ok {
 		return constExpr(v)
 	}
@@ -783,11 +784,16 @@ func compileFieldAccess(e *syntax.FieldAccess, r *resolver) cexpr {
 		// `alias.Enum.Variant` names an imported enum's variant; `a.b.c`
 		// reads fields. Which it is depends on whether the root is a local.
 		root, isName := target.Target.(*syntax.Ident)
-		value := compileExpr(target, r)
 		at := -1
 		if isName {
 			at = r.slotOf(root.Name)
 		}
+		if isName && at < 0 {
+			// The root isn't a local, so `root.x` is no value to compile:
+			// `alias.Enum` names a type.
+			return walk
+		}
+		value := compileExpr(target, r)
 		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 			if isName && env.local(at, root.Name) == nil {
 				return walk(in, ctx, env)
@@ -938,7 +944,7 @@ func compileRetry(e *syntax.RetryExpr, r *resolver) cexpr {
 func compileConcurrent(e *syntax.ConcurrentExpr, r *resolver) cexpr {
 	iterable := compileExpr(e.Iterable, r)
 	names := r.open()
-	slot := r.declare(e.Var, false)
+	slot := r.declare(e.Start, e.Var, false)
 	body := compileProducingBody(e.Body, r)
 	r.close()
 	if body == nil {
@@ -963,7 +969,7 @@ func compileConcurrent(e *syntax.ConcurrentExpr, r *resolver) cexpr {
 func compileListForm(e *syntax.ListForm, r *resolver) cexpr {
 	iterable := compileExpr(e.Iterable, r)
 	names := r.open()
-	slot := r.declare(e.Var, false)
+	slot := r.declare(e.Start, e.Var, false)
 	body := compileExpr(e.Body, r)
 	r.close()
 	name := e.Var
@@ -993,7 +999,7 @@ func compileListForm(e *syntax.ListForm, r *resolver) cexpr {
 func compileSorted(e *syntax.SortedExpr, r *resolver) cexpr {
 	iterable := compileExpr(e.Iterable, r)
 	names := r.open()
-	slot := r.declare(e.Var, false)
+	slot := r.declare(e.Start, e.Var, false)
 	keys := make([]cexpr, len(e.Keys))
 	for i, k := range e.Keys {
 		keys[i] = compileExpr(k.Key, r)
@@ -1391,6 +1397,7 @@ func intValue(n int64) Value {
 // in int64 while both operands are ints, with applyBinary's overflow and
 // division faults, and goes to applyBinary for anything else.
 func compileInt(e syntax.Expr, r *resolver) cint {
+	r.exprLane(e)
 	if v, ok := constValue(e); ok {
 		if n, isInt := v.(Int); isInt {
 			c := int64(n)

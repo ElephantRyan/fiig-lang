@@ -215,6 +215,7 @@ func (c *checker) checkLocalName(name string, t types.Type, at lexer.Pos) {
 	if name == "" || name == "_" {
 		return
 	}
+	c.recordLocal(name, t, at)
 	c.mathNameTaken(name, at, "local name", "rename this")
 	if imp, ok := c.aliases[name]; ok {
 		c.report(at, "G4", "%q is already the alias of import %s in this file; rename this, or alias the import (use %s as Other)", name, strings.Join(imp.Path, "."), strings.Join(imp.Path, "."))

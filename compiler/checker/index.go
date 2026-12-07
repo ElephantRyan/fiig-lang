@@ -77,7 +77,13 @@ func (c *checker) refField(e *syntax.FieldAccess, decl syntax.Decl, member strin
 // second record of e replaces the first: a constant is typed once alone,
 // and again where it lands.
 func (c *checker) recordType(e syntax.Expr, t types.Type) {
-	if c.index == nil || t == nil {
+	if t == nil {
+		return
+	}
+	if c.lanes != nil {
+		c.lanes.Exprs[e] = laneOf(t)
+	}
+	if c.index == nil {
 		return
 	}
 	if c.index.Exprs == nil {
@@ -103,11 +109,49 @@ func (c *checker) recordType(e syntax.Expr, t types.Type) {
 // typed reports whether e's type is recorded, and is true when nothing is
 // being recorded.
 func (c *checker) typed(e syntax.Expr) bool {
-	if c.index == nil {
-		return true
+	if c.index != nil {
+		_, ok := c.index.Exprs[e]
+		return ok
 	}
-	_, ok := c.index.Exprs[e]
-	return ok
+	if c.lanes != nil {
+		_, ok := c.lanes.Exprs[e]
+		return ok
+	}
+	return true
+}
+
+// recordLanes starts recording body's lanes (ADR 0161 §1), replacing any
+// an earlier check left, and returns what ends it.
+func (c *checker) recordLanes(body *syntax.Block) func() {
+	saved := c.lanes
+	body.Lanes = syntax.NewLanes()
+	c.lanes = body.Lanes
+	return func() { c.lanes = saved }
+}
+
+// recordLocal keeps the lane of a local name binds at at.
+func (c *checker) recordLocal(name string, t types.Type, at lexer.Pos) {
+	if c.lanes == nil || t == nil || name == "" || name == "_" {
+		return
+	}
+	c.lanes.Locals[syntax.LocalAt{Offset: at.Offset, Name: name}] = laneOf(t)
+}
+
+// laneOf is how the runtime holds a value of type t: a number lane for
+// int, float and bool, and a Value for anything else, a union with one of
+// them included.
+func laneOf(t types.Type) syntax.Lane {
+	if p, ok := t.(types.Primitive); ok {
+		switch p.Name {
+		case "int":
+			return syntax.LaneInt
+		case "float":
+			return syntax.LaneFloat
+		case "bool":
+			return syntax.LaneBool
+		}
+	}
+	return syntax.LaneValue
 }
 
 // recordTypeRefs records every declaration a written type names:

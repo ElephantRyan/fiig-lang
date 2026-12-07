@@ -1,6 +1,12 @@
 package runtime
 
-import "fiig-lang/compiler/syntax"
+import (
+	"fmt"
+	"os"
+
+	"fiig-lang/compiler/lexer"
+	"fiig-lang/compiler/syntax"
+)
 
 // ADR 0154 tier 1: the resolver gives each name a body binds a slot, as
 // the body is compiled, mirroring the checker's scopes (checker/stmt.go):
@@ -16,6 +22,48 @@ type resolver struct {
 	next   int
 	// size is the most slots ever open at once: the frame a call needs.
 	size int
+	// lanes are the checker's for the body being compiled (ADR 0161 §1);
+	// nil for a tree never checked, which compiles every node as a value.
+	lanes *syntax.Lanes
+}
+
+// strictLanes makes a node of a checked body that the checker recorded no
+// lane for a panic: the checker missed it. Tests set it with
+// FIIG_STRICT_LANES=1, as FIIG_STRICT_SLOTS for slots.
+var strictLanes = os.Getenv("FIIG_STRICT_LANES") != ""
+
+// exprLane is e's lane, or 0 when the body has none.
+func (r *resolver) exprLane(e syntax.Expr) syntax.Lane {
+	if r.lanes == nil {
+		return 0
+	}
+	l, ok := r.lanes.Exprs[e]
+	if !ok && strictLanes {
+		panic(fmt.Sprintf("FIIG_STRICT_LANES: the checker recorded no lane for %T at %v", e, spanStart(e)))
+	}
+	return l
+}
+
+// localLane is the lane of the local name the node at at binds, or 0. A
+// pattern's bare name may be compared rather than bound, so required
+// says whether its absence is a checker's miss.
+func (r *resolver) localLane(at lexer.Pos, name string, required bool) syntax.Lane {
+	if r.lanes == nil || name == "" || name == "_" {
+		return 0
+	}
+	l, ok := r.lanes.Locals[syntax.LocalAt{Offset: at.Offset, Name: name}]
+	if !ok && required && strictLanes {
+		panic(fmt.Sprintf("FIIG_STRICT_LANES: the checker recorded no lane for local %s at %v", name, at))
+	}
+	return l
+}
+
+func spanStart(e syntax.Expr) lexer.Pos {
+	if sp, ok := e.(syntax.Spanned); ok {
+		start, _ := sp.Bounds()
+		return start
+	}
+	return lexer.Pos{}
 }
 
 // An rscope is one compiled scope being resolved.
@@ -39,9 +87,14 @@ func (r *resolver) close() {
 	r.next = s.start
 }
 
-// declare binds name in the innermost scope and returns its slot: the
-// one it already has there, if it has one.
-func (r *resolver) declare(name string, reassignable bool) int {
+// declare binds name, bound by the node at at, in the innermost scope and
+// returns its slot: the one it already has there, if it has one.
+func (r *resolver) declare(at lexer.Pos, name string, reassignable bool) int {
+	r.localLane(at, name, true)
+	return r.declareSlot(name, reassignable)
+}
+
+func (r *resolver) declareSlot(name string, reassignable bool) int {
 	s := r.scopes[len(r.scopes)-1]
 	for i, n := range s.names.names {
 		if n == name {
@@ -86,7 +139,8 @@ func (r *resolver) declarePattern(p syntax.Pattern) {
 	switch p := p.(type) {
 	case *syntax.NamePattern:
 		if len(p.Path) == 1 && p.Path[0] != "None" {
-			r.declare(p.Path[0], false)
+			r.localLane(p.Start, p.Path[0], false)
+			r.declareSlot(p.Path[0], false)
 		}
 	case *syntax.ConstructorPattern:
 		for _, a := range p.Args {
@@ -95,7 +149,7 @@ func (r *resolver) declarePattern(p syntax.Pattern) {
 	case *syntax.BytesPattern:
 		for _, s := range p.Segments {
 			if s.Literal == nil && s.Name != "" && s.Name != "_" {
-				r.declare(s.Name, false)
+				r.declare(s.Start, s.Name, false)
 			}
 		}
 	}

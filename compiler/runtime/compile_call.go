@@ -109,9 +109,12 @@ func compileCall(e *syntax.CallExpr, r *resolver) cexpr {
 			if !isName {
 				return nil
 			}
-			method := compileValueMethodCall(e, compileExpr(target, r), callee.Field, args, r)
 			qualified := compileQualified(e, callee, args)
 			at := r.slotOf(root.Name)
+			if at < 0 {
+				return qualified // the root isn't a local: no value to compile
+			}
+			method := compileValueMethodCall(e, compileExpr(target, r), callee.Field, args, r)
 			return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 				if env.local(at, root.Name) == nil {
 					return qualified(in, ctx, env)

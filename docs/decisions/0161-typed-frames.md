@@ -1,6 +1,8 @@
 # ADR 0161: Typed Frames
 
-Status: Proposed
+Status: Accepted (2026-12-07, by the owner, as proposed; open question 2
+settled: a tree with no lanes still runs, as values). Open question 1 is
+still open.
 Date: 2026-12-07
 Amends: ADR 0154 §1, tier 2 (how a frame holds numbers, and where their
 types come from).
@@ -201,3 +203,27 @@ allocates no more, and its numbers go in this ADR's results, as ADR
    rather than run it as values, once every test builds its trees
    through the checker? Refusing removes a path; keeping it keeps
    runtime tests small.
+
+## Implementation notes
+
+### Step 1: the checker records lanes (2026-12-07)
+
+- `syntax.Lane` and `syntax.Lanes` (`compiler/syntax/lanes.go`); a
+  declaration's body block carries them in `Block.Lanes`. The checker
+  fills them as it checks a callable's or a test's body, from the types it
+  records for every value expression (`recordType`) and every local
+  (`checkLocalName`, and a binary pattern's segment names). A local is
+  keyed by the offset of the node that binds it and its name.
+- The runtime's resolver takes a body's lanes when it compiles it, and
+  every place it declares a local passes that local's position. Under
+  `FIIG_STRICT_LANES=1`, a compiled expression or a declared local of a
+  checked body with no lane is a panic. Every test in the three modules
+  passes with it.
+- What it found: `Ok(...)` and `Err(...)` in a `concurrent` block's body
+  had no type (the body is checked with no expected type), and now have
+  the Result of the side they give; a constant the checker rejects (`1 /
+  0`) now has its parts recorded as unknown; and compiled code compiled
+  `alias.Enum` in `alias.Enum.Variant` and `alias.Capability.call()` as
+  an expression it never ran, which it no longer does.
+- Nothing runs differently yet: step 2 is the first to read a lane.
+

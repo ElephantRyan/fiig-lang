@@ -903,6 +903,9 @@ type Stmt interface{ stmtNode() }
 type Block struct {
 	Span
 	Stmts []Stmt
+	// Lanes are what the checker recorded for a declaration's body (ADR
+	// 0161 §1); nil on a nested block, and on a body never checked.
+	Lanes *Lanes
 }
 
 // Binding is `name = expr`, or `name: Type = expr` when Type is set (ADR 0053).
