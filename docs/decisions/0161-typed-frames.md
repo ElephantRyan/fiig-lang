@@ -227,3 +227,13 @@ allocates no more, and its numbers go in this ADR's results, as ADR
   an expression it never ran, which it no longer does.
 - Nothing runs differently yet: step 2 is the first to read a lane.
 
+`.github/perf-compare.sh` against e3fda5d, eight interleaved runs: every
+workload within the 10% gate and allocations unchanged, but `bytes` +7%,
+`enums` +4% and `while` +1.5% at p < 0.05, again with fourteen runs.
+Profiles of `bytes` on both commits spend their time in the same
+functions, none of which step 1 changed, and the same two test binaries
+run alternately outside the script put `bytes` 1% faster on step 1,
+`while` level and `enums` 2% slower, within their spread. Read as code
+layout, not as cost; step 2's own measurement will show whether it
+persists.
+
