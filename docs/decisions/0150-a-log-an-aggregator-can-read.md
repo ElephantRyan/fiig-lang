@@ -2,6 +2,11 @@
 
 Status: Accepted (2026-11-25, by the owner). Implemented the same day (see
 Implementation notes). Open question 1 answered by ADR 0159 (2026-12-04): `Log.debug/info/warn`, a local effect.
+Amended 2026-12-07 (alpha.4.3, fiig-bench G6, the owner's choice): `fiig
+serve` writes its lines in batches, every 50 ms or 32 KB, with an error or
+a fault written at once along with what came before it, and the rest at
+shutdown. One write per request held each request behind the log pipe
+under load; a SIGKILL can now lose the last 50 ms of info lines.
 Date: 2026-11-25
 Answers: ADR 0128 open questions 1 (the calls behind a failed request) and 3
 (a structured log); improvement idea A3.

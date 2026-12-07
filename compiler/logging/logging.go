@@ -105,6 +105,8 @@ type Logger struct {
 
 	mu sync.Mutex
 	w  io.Writer
+	// flush writes what Buffer holds; nil when l isn't buffered.
+	flush func()
 }
 
 // New is a logger for service at version (the root manifest's path and
@@ -147,6 +149,10 @@ func (l *Logger) Log(level Level, event, text string, fields ...Field) {
 	}
 	if level < l.level && event != EventFault {
 		return
+	}
+	if l.flush != nil && (level >= Error || event == EventFault) {
+		// A buffered log writes an error at once, with what came before.
+		defer l.flush()
 	}
 	if l.format == Text {
 		l.text(text)

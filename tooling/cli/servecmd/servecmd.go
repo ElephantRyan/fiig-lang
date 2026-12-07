@@ -43,6 +43,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"syscall"
@@ -73,6 +74,9 @@ func (s *stringList) Set(v string) error { *s = append(*s, v); return nil }
 // Main serves; factories are the provider types the host adds to the
 // built-in ones, such as libraries/sql's "sql".
 func Main(name string, args []string, factories runtime.FactoryRegistry) {
+	if gcTarget(os.LookupEnv) {
+		debug.SetGCPercent(ServeGCPercent)
+	}
 	fs := flag.NewFlagSet(name, flag.ExitOnError)
 	addrFlag := fs.String("addr", "", "address to listen on (default $LISTEN_ADDR, else :8080)")
 	capsPath := fs.String("caps", "", "path to a JSON file of capability configuration (ADR 0027); `${NAME}` in its strings reads the environment")
@@ -122,6 +126,11 @@ func Main(name string, args []string, factories runtime.FactoryRegistry) {
 	lg, logProblems := runprogram.ReadLogger(env, fs.Arg(0), *logFormat, *logLevel)
 	originProblems = append(originProblems, logProblems...)
 	runtime.Log = lg
+	// Lines are written in batches, not one write a request (ADR 0150,
+	// amended; fiig-bench G6). Every exit below goes through fail, whose
+	// error line writes what is held, or returns, which writes the rest.
+	flushLog := lg.Buffer()
+	defer flushLog()
 	if adapter.CountsCalls(lg) {
 		serveTracer = adapter.CallTracer{}
 	}
@@ -243,6 +252,23 @@ func Main(name string, args []string, factories runtime.FactoryRegistry) {
 	default:
 	}
 	lg.Log(logging.Info, logging.EventLifecycle, "fiig: stopped")
+}
+
+// ServeGCPercent is fiig serve's GC target (ADR 0154, amended;
+// fiig-bench G6): the heap may grow to five times what is live before a
+// collection. A server's live heap is small, a few MB, and every request
+// allocates, so Go's default of 100 collects hundreds of times a second,
+// and the requests a collection catches make the tail. 400 cost a few
+// more MB and took the bench's p99 from 12.6 ms to 7.75 ms.
+const ServeGCPercent = 400
+
+// gcTarget reports whether fiig serve sets ServeGCPercent: only when the
+// operator set neither GOGC nor GOMEMLIMIT, which the Go runtime reads
+// itself and which then decide.
+func gcTarget(lookup func(string) (string, bool)) bool {
+	_, gogc := lookup("GOGC")
+	_, limit := lookup("GOMEMLIMIT")
+	return !gogc && !limit
 }
 
 // load checks root and builds the handler for the http adapters named

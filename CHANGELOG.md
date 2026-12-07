@@ -56,6 +56,12 @@ so a program migrates once per release, and each is listed under
 
 ### Fixed
 
+- **`fiig serve`'s p99 latency is half what it was**: it runs Go's
+  garbage collector at `GOGC=400` unless `GOGC` or `GOMEMLIMIT` is set
+  (ADR 0154, amended), and writes log lines in batches every 50 ms, with
+  an error or a fault written at once (ADR 0150, amended). In fiig-bench's
+  HTTP scenario: 28k to 43k requests a second, and a p99 of 13.4 ms to
+  6.7 ms, 6x the p50 as Go's own servers are (fiig-bench G6).
 - **`fiig serve` allocates less per request**: a model's flattened fields
   are built once, not on every JSON decode, and a request's log line is
   not built when the log level drops it. In fiig-bench's HTTP scenario

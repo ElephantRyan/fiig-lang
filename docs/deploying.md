@@ -322,6 +322,11 @@ rule for it:
 - A bad value for either stops the server at startup, in the configuration
   report.
 - The text format, on stderr, is unchanged.
+- Lines are written in batches, every 50 ms or 32 KB, not one write per
+  request, so a request never waits on the container's log pipe. An error
+  or a fault is written at once, with every line before it, and shutdown
+  writes the rest. A process killed with SIGKILL can lose its last 50 ms
+  of info lines.
 
 ## Stream adapters
 
@@ -729,6 +734,13 @@ At the defaults, request bodies hold at most 512 MiB and password hashes
 19 MiB per CPU. Size `MAX_REQUESTS` and `MAX_BODY_BYTES` to the
 container's memory, and put per-client rate limits in the proxy in
 front.
+
+`fiig serve` runs Go's garbage collector at `GOGC=400`: the heap may grow
+to five times what is live before a collection. A server's live heap is a
+few MB, so this costs a few MB, and it halves the p99 latency that Go's
+default of 100 gives. Set `GOGC` or `GOMEMLIMIT` yourself and fiig leaves
+both to Go; `GOMEMLIMIT` is the one to set when a container's memory is
+tight.
 
 ## Not yet
 
