@@ -497,6 +497,43 @@ timing gate in §4 caught it before it landed.
   what a program runs, and describes the allocation record, the timing
   script, `FIIG_STRICT_SLOTS` and `-engine walk`.
 
+### Tier 3, second part: a JSON decoder per type (2026-12-07)
+
+fiig-bench's HTTP tier put fiig's per-request cost mostly in JSON. A body
+was read twice: `readJSON` built a tree of the whole of it, then
+`decodeJSON` walked the tree against the type, resolving each model
+field's type in its declaring package on every field of every call
+(`fieldType` builds an imports map each time), and building every
+field's error path whether or not there was an error.
+
+- **A decoder per type** (`jsoncodec.go`), built the first time a type is
+  decoded and kept on the `Interp`: a model's field types are resolved
+  then, once. It reads the bytes straight into Values. It handles models,
+  lists, `T | None`, `int`, `string` and `bool`; any other type inside
+  (a Map, an enum, a float) is read into a tree and through `decodeJSON`
+  for that value only.
+- **It never fails.** Input it doesn't handle, input that isn't JSON or
+  doesn't fit, makes it give up, and the caller reads the whole input the
+  old way, so every error, its offset and its path, is exactly the old
+  one. `TestTheJSONDecoderMatchesTheTwoPassOne` checks both paths agree,
+  value or error, on thirty inputs.
+- `json.decode`, an HTTP request body and a stream element go through it.
+  The HTTP adapter tries it where it used to read the body, so a syntax
+  error is still the same 400 before any argument is bound.
+- **Encoding**: a model's fields are written directly, not gathered into
+  a slice of members first; a list without a closure per element; an int
+  appended into the buffer; a run of plain ASCII in a string in one piece.
+- `readJSON`'s strings: one with no escape is copied in one piece rather
+  than a byte at a time through a builder, which the old path gains too.
+
+`.github/perf-compare.sh` against 4558db5, eight interleaved runs:
+
+| Workload | Before | After | Change |
+|---|---|---|---|
+| json (10 KB, decoded and encoded) | 48.6 MiB/s (about 152 µs) | 145.5 MiB/s (about 51 µs) | +199% |
+| json allocations a run | 3,357 | 750 | -78% |
+| the rest | | | no significant change |
+
 ### Where this leaves the targets (2026-12-03)
 
 | Target | Before this ADR | Now | Met |

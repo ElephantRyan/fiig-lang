@@ -100,6 +100,18 @@ so a program migrates once per release, and each is listed under
   could always span two packages this way; the message didn't say so
   (Trace G3).
 
+### Faster
+
+- **JSON decodes in one pass and encodes with less copying** (ADR 0154
+  tier 3; fiig-bench PLAN step 3). `json.decode`, an HTTP request body and
+  a stream element read the bytes straight into the declared type, through
+  a decoder built once per type, rather than into a tree that's then walked;
+  a model's fields are written without building a list of them first. On
+  the benchmark's 10 KB order, decoding and encoding take a third of the
+  time they did (about 152 µs to 51 µs) with 78% fewer allocations. Every
+  value and every error is what it was: anything the new decoder doesn't
+  handle is read the old way.
+
 ## v0.1.0-alpha.4.2.1 (2026-12-03)
 
 ### Fixed
