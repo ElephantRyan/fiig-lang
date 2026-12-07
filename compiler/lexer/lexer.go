@@ -402,6 +402,13 @@ func (l *Lexer) scanPunct(start Pos) Token {
 		return Token{Kind: Slash, Text: "/", Start: start, End: l.here()}
 	case '%':
 		return Token{Kind: Percent, Text: "%", Start: start, End: l.here()}
+	case '&':
+		// `&&` was read above as one token (ADR 0160).
+		return Token{Kind: Amp, Text: "&", Start: start, End: l.here()}
+	case '^':
+		return Token{Kind: Caret, Text: "^", Start: start, End: l.here()}
+	case '~':
+		return Token{Kind: Tilde, Text: "~", Start: start, End: l.here()}
 	case ';':
 		return Token{Kind: Semicolon, Text: ";", Start: start, End: l.here()}
 	case '!':

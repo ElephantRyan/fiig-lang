@@ -2421,10 +2421,10 @@ var comparisonOps = map[lexer.Kind]syntax.BinaryOp{
 }
 
 func (p *Parser) parseComparison() syntax.Expr {
-	left := p.parseAdditive()
+	left := p.parseBitOr()
 	if op, ok := comparisonOps[p.cur().Kind]; ok {
 		p.advance()
-		right := p.parseAdditive()
+		right := p.parseBitOr()
 		left = binaryExpr(op, left, right)
 	}
 	if p.at(lexer.Question) {
@@ -2433,6 +2433,70 @@ func (p *Parser) parseComparison() syntax.Expr {
 		left = &syntax.TryExpr{Span: syntax.Span{Start: start, End: q.End}, Operand: left}
 	}
 	return left
+}
+
+// The bit operators (ADR 0160 §3) sit between comparison and arithmetic,
+// in Rust's order, loosest first: `|`, `^`, `&`, then the shifts. So
+// `x & mask == 0` is `(x & mask) == 0`, and `a + b << 2` is
+// `(a + b) << 2`, as in C and Java.
+func (p *Parser) parseBitOr() syntax.Expr {
+	left := p.parseBitXor()
+	for p.at(lexer.Pipe) {
+		p.advance()
+		left = binaryExpr(syntax.OpBitOr, left, p.parseBitXor())
+	}
+	return left
+}
+
+func (p *Parser) parseBitXor() syntax.Expr {
+	left := p.parseBitAnd()
+	for p.at(lexer.Caret) {
+		p.advance()
+		left = binaryExpr(syntax.OpBitXor, left, p.parseBitAnd())
+	}
+	return left
+}
+
+func (p *Parser) parseBitAnd() syntax.Expr {
+	left := p.parseShift()
+	for p.at(lexer.Amp) {
+		p.advance()
+		left = binaryExpr(syntax.OpBitAnd, left, p.parseShift())
+	}
+	return left
+}
+
+func (p *Parser) parseShift() syntax.Expr {
+	left := p.parseAdditive()
+	for {
+		op, n := p.shiftOp()
+		if n == 0 {
+			return left
+		}
+		for range n {
+			p.advance()
+		}
+		left = binaryExpr(op, left, p.parseAdditive())
+	}
+}
+
+// shiftOp is the shift operator at the cursor and how many tokens spell
+// it. After an operand `<<` is a shift; where a value starts it opens a
+// binary literal (ADR 0058), which parsePrimary reads. `>>` and `>>>` are
+// two or three `>` tokens with nothing between them, so a type's
+// `List<List<int>>` still closes with two.
+func (p *Parser) shiftOp() (syntax.BinaryOp, int) {
+	if p.at(lexer.LShift) {
+		return syntax.OpShl, 1
+	}
+	first, second := p.cur(), p.peek(1)
+	if first.Kind != lexer.RAngle || second.Kind != lexer.RAngle || !adjacent(first, second) {
+		return "", 0
+	}
+	if third := p.peek(2); third.Kind == lexer.RAngle && adjacent(second, third) {
+		return syntax.OpUshr, 3
+	}
+	return syntax.OpShr, 2
 }
 
 // additiveOps and multiplicativeOps are ADR 0019: fixed, int-only,
@@ -2509,6 +2573,13 @@ func (p *Parser) parseUnary() syntax.Expr {
 		p.advance()
 		operand := p.parseUnary()
 		return &syntax.NegExpr{Span: syntax.Span{Start: start, End: p.cur().Start}, Operand: operand}
+	}
+	if p.at(lexer.Tilde) {
+		// ADR 0160: `~x` flips every bit, binding as unary `-` does.
+		start := p.cur().Start
+		p.advance()
+		operand := p.parseUnary()
+		return &syntax.BitNotExpr{Span: syntax.Span{Start: start, End: p.cur().Start}, Operand: operand}
 	}
 	return p.parsePostfix()
 }

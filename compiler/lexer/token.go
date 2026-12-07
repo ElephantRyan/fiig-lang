@@ -110,6 +110,11 @@ const (
 	AndAnd           // &&
 	OrOr             // ||
 	QuestionQuestion // ??
+	// ADR 0160: bit operators on int. `|` is Pipe, `<<` is LShift after an
+	// operand, and `>>`/`>>>` are adjacent RAngles.
+	Amp   // &
+	Caret // ^
+	Tilde // ~
 )
 
 var keywords = map[string]Kind{
@@ -290,6 +295,12 @@ func (k Kind) String() string {
 		return "||"
 	case QuestionQuestion:
 		return "??"
+	case Amp:
+		return "&"
+	case Caret:
+		return "^"
+	case Tilde:
+		return "~"
 	default:
 		for text, kind := range keywords {
 			if kind == k {

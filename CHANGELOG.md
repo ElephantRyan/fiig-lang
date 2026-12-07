@@ -38,6 +38,14 @@ so a program migrates once per release, and each is listed under
   splice a string header field of an enum, `ORDER BY ${sort.sql}`, since
   its values are constants; `fiig check -schema` prepares each text it can
   be (ADR 0158; Trace's admin sort and filter).
+- **Bit operators on `int`** (ADR 0160): `&`, `|`, `^`, `~`, `<<`, `>>`
+  (keeps the sign) and `>>>` (shifts in zeros), on int64's two's
+  complement bits, binding tighter than comparison in Rust's order, so
+  `x & mask == 0` is `(x & mask) == 0`. A shift's count outside 0 to 63 is
+  a fault. `math.addWrapping`, `math.subWrapping` and `math.mulWrapping`
+  wrap where `+ - *` fault, and a mask narrows them:
+  `math.mulWrapping(a, b) & 0xFFFFFFFF` is a 32-bit multiply. Kafka's
+  murmur2 uses them and runs about 6x faster (fiig-bench G3).
 - **`fiig run -arg-file name=path`** binds a `bytes` parameter to a file's
   raw contents, or a `string` one to its UTF-8 text, instead of base64
   inside `-args`. It is repeatable and merges with `-args`; a parameter

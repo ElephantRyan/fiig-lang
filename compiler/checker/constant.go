@@ -199,6 +199,40 @@ func (c *checker) arithmetic(e *syntax.BinaryExpr, lt, rt types.Type) types.Type
 	return rt
 }
 
+// bitwise is the type of ADR 0160's bit operators over lt and rt: int
+// only, on both sides. `&` and `|` on bools are the habit of a language
+// where they're a non-short-circuiting `&&` and `||`; fiig has only those.
+func (c *checker) bitwise(e *syntax.BinaryExpr, lt, rt types.Type) types.Type {
+	for i, t := range []types.Type{lt, rt} {
+		if _, unknown := t.(types.Unknown); unknown || types.Equal(t, intType) {
+			continue
+		}
+		side := e.Left
+		if i == 1 {
+			side = e.Right
+		}
+		start, _ := side.(syntax.Spanned).Bounds()
+		if types.Equal(t, types.Primitive{Name: "bool"}) && (e.Op == syntax.OpBitAnd || e.Op == syntax.OpBitOr) {
+			c.report(start, "A1", "type mismatch: `%s` is a bit operator on int; for bools write `%s%s` (ADR 0142 §3, ADR 0160)", e.Op, e.Op, e.Op)
+			return types.Unknown{}
+		}
+		c.report(start, "A1", "type mismatch: got %s, expected int; `%s` is on int only (ADR 0160)", t, e.Op)
+		return types.Unknown{}
+	}
+	return intType
+}
+
+// bitNot is the type of `~` on a non-constant operand: int only.
+func (c *checker) bitNot(e *syntax.BitNotExpr, env map[string]types.Type) types.Type {
+	t := c.inferExpr(e.Operand, env)
+	if _, unknown := t.(types.Unknown); unknown || types.Equal(t, intType) {
+		return intType
+	}
+	start, _ := e.Operand.(syntax.Spanned).Bounds()
+	c.report(start, "A1", "type mismatch: got %s, expected int; `~` is on int only (ADR 0160)", t)
+	return types.Unknown{}
+}
+
 // negate is the type of unary `-` on a non-constant operand.
 func (c *checker) negate(e *syntax.NegExpr, env map[string]types.Type) types.Type {
 	t := c.inferExpr(e.Operand, env)

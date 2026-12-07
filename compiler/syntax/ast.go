@@ -1227,6 +1227,13 @@ type NegExpr struct {
 	Operand Expr
 }
 
+// BitNotExpr is the prefix `~` on an int (ADR 0160): every bit flipped.
+type BitNotExpr struct {
+	Span
+	ConstSlot
+	Operand Expr
+}
+
 type BinaryOp string
 
 const (
@@ -1247,7 +1254,24 @@ const (
 	OpMul BinaryOp = "*"
 	OpDiv BinaryOp = "/"
 	OpMod BinaryOp = "%"
+	// Bit operators (ADR 0160) — int-only, on int64's two's complement
+	// bits. A shift's count is 0 to 63, or the shift faults.
+	OpBitAnd BinaryOp = "&"
+	OpBitOr  BinaryOp = "|"
+	OpBitXor BinaryOp = "^"
+	OpShl    BinaryOp = "<<"
+	OpShr    BinaryOp = ">>"
+	OpUshr   BinaryOp = ">>>"
 )
+
+// IsBitOp reports whether op is one of ADR 0160's bit operators.
+func IsBitOp(op BinaryOp) bool {
+	switch op {
+	case OpBitAnd, OpBitOr, OpBitXor, OpShl, OpShr, OpUshr:
+		return true
+	}
+	return false
+}
 
 type BinaryExpr struct {
 	Span
@@ -1423,6 +1447,7 @@ func (*CallExpr) exprNode()       {}
 func (*NotExpr) exprNode()        {}
 func (*MatchExpr) exprNode()      {}
 func (*NegExpr) exprNode()        {}
+func (*BitNotExpr) exprNode()     {}
 func (*BinaryExpr) exprNode()     {}
 func (*TryExpr) exprNode()        {}
 func (*SavepointExpr) exprNode()  {}

@@ -10,7 +10,6 @@ import (
 func TestALeftOutConstructIsOneErrorThatSaysWhatToWrite(t *testing.T) {
 	rule := func(body string) string { return "rule r(a: int, b: bool) -> int {\n" + body + "\n    return 1;\n}" }
 	cases := []struct{ name, src, fragment string }{
-		{"&", rule("    c = b & b"), "write `&&`"},
 		{"++", rule("    n: int = 0;\n    n++"), "write `n = n + 1`"},
 		{"--", rule("    n: int = 0;\n    n--"), "write `n = n - 1`"},
 		{"+=", rule("    n: int = 0;\n    n += 1"), "no compound assignment"},
@@ -36,8 +35,8 @@ func TestALeftOutConstructIsOneErrorThatSaysWhatToWrite(t *testing.T) {
 // The errors before the hint are kept, and a program with none of these is
 // unchanged.
 func TestAHintKeepsTheErrorsBeforeIt(t *testing.T) {
-	_, errs := Parse("model M {\n    a: \n}\nrule r(b: bool) -> bool {\n    return b & b\n}")
-	if len(errs) < 2 || !strings.Contains(errs[len(errs)-1].Msg, "write `&&`") {
+	_, errs := Parse("model M {\n    a: \n}\nrule r(b: bool) -> bool {\n    n: int = 0;\n    n++\n}")
+	if len(errs) < 2 || !strings.Contains(errs[len(errs)-1].Msg, "write `n = n + 1`") {
 		t.Errorf("errs = %v, want the model's error and then the hint", errs)
 	}
 	if _, errs := Parse("rule r(a: bool, b: bool) -> bool {\n    return a && !b;\n}"); len(errs) != 0 {

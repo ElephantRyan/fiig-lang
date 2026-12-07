@@ -25,6 +25,14 @@ func TestCompiledBodiesMatchTheTreeWalk(t *testing.T) {
 		{"overflow", []string{`rule f(a: int) -> int {
     return a * a;
 }`}, "f", map[string]Value{"a": Int(1 << 40)}},
+		{"bit operators", []string{`rule f(a: int, b: int) -> List<int> {
+    n: int = a;
+    n = n ^ (n >>> 7) & b | ~a;
+    return [a & b, a | b, a ^ b, ~a, a << 4, a >> 3, a >>> 3, n, math.mulWrapping(a, b) & 0xFFFFFFFF, math.addWrapping(a, b), math.subWrapping(b, a)];
+}`}, "f", map[string]Value{"a": Int(-123456789), "b": Int(0x5bd1e995)}},
+		{"shift count fault", []string{`rule f(a: int, n: int) -> int {
+    return a >>> n;
+}`}, "f", map[string]Value{"a": Int(1), "n": Int(-1)}},
 		{"division by zero", []string{`rule f(a: int) -> int {
     return 10 % a;
 }`}, "f", map[string]Value{"a": Int(0)}},

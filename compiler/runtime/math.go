@@ -112,6 +112,13 @@ func toIntFunc(round func(float64) float64, mode decimal.Rounding) mathFunc {
 	}
 }
 
+// wrappingFunc is a `Wrapping` formula (ADR 0160 §5).
+func wrappingFunc(op syntax.BinaryOp) mathFunc {
+	return func(c mathCall) (Value, *Fault) {
+		return Int(wrapping(op, int64(c.args[0].(Int)), int64(c.args[1].(Int)))), nil
+	}
+}
+
 // orNone is an `OrNone` formula (ADR 0063 §2): the operator's result, or
 // None where the operator would fault.
 func orNone(op syntax.BinaryOp) mathFunc {
@@ -276,6 +283,11 @@ var mathFormulas = map[string]mathFunc{
 	"subOrNone": orNone(syntax.OpSub),
 	"mulOrNone": orNone(syntax.OpMul),
 	"divOrNone": orNone(syntax.OpDiv),
+
+	// ADR 0160 §5. Compiled code runs these as operators (compileCall).
+	"addWrapping": wrappingFunc(syntax.OpAdd),
+	"subWrapping": wrappingFunc(syntax.OpSub),
+	"mulWrapping": wrappingFunc(syntax.OpMul),
 
 	// ADR 0064 §3: the exact quotient, rounded once.
 	"divide": func(c mathCall) (Value, *Fault) {

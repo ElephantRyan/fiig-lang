@@ -154,6 +154,8 @@ func (c *checker) inferExprType(e syntax.Expr, env map[string]types.Type) types.
 		return types.Primitive{Name: "bool"}
 	case *syntax.NegExpr:
 		return c.negate(e, env)
+	case *syntax.BitNotExpr:
+		return c.bitNot(e, env)
 	case *syntax.BinaryExpr:
 		return c.inferBinary(e, env)
 	case *syntax.SavepointExpr:
@@ -352,6 +354,9 @@ func (c *checker) inferBinary(e *syntax.BinaryExpr, env map[string]types.Type) t
 		// float, fixed, non-overloadable, and never mixes the two.
 		lt, rt := c.operands(e, env)
 		return c.arithmetic(e, lt, rt)
+	case syntax.OpBitAnd, syntax.OpBitOr, syntax.OpBitXor, syntax.OpShl, syntax.OpShr, syntax.OpUshr:
+		lt, rt := c.operands(e, env)
+		return c.bitwise(e, lt, rt)
 	case syntax.OpDefault:
 		// ADR 0142 §3: `??` is ADR 0099's default, spelled apart from `||`.
 		lt := c.inferExpr(e.Left, env)

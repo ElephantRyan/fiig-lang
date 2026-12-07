@@ -306,11 +306,13 @@ enough. A float or a decimal has no literal pattern: bind it and compare.
 ## 6. Expressions
 
 ```fiig
-// Operators, in precedence order: postfix access/call, unary (`!`, `-`),
-// `* / %`, `+ -`, comparison, `&&`, `||`, `??`. `&&`, `||` and `!` take
-// bools only; `??` beside `&&` or `||` needs parentheses (ADR 0142 §3).
-// Arithmetic is on int or on float, never one of each, and never
-// overloadable (ADR 0019, ADR 0048).
+// Operators, in precedence order: postfix access/call, unary (`!`, `-`,
+// `~`), `* / %`, `+ -`, shifts `<< >> >>>`, `&`, `^`, `|`, comparison,
+// `&&`, `||`, `??`. `&&`, `||` and `!` take bools only; `??` beside `&&`
+// or `||` needs parentheses (ADR 0142 §3). Arithmetic is on int or on
+// float, never one of each, and never overloadable (ADR 0019, ADR 0048).
+// The bit operators are on int only; a shift's count is 0 to 63, and
+// wrapping arithmetic is named, `math.mulWrapping(a, b)` (ADR 0160).
 rule orderTotal(subtotal: int, shipping: int) -> int {
     return subtotal + shipping;
 }

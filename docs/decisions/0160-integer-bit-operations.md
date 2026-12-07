@@ -1,6 +1,9 @@
 # ADR 0160: Integer Bit Operations
 
-Status: Proposed
+Status: Accepted (2026-12-07, by the owner; open questions settled as
+proposed: Rust's precedence, `>>>` as an operator, `<<` drops bits, the
+rest later). Implemented 2026-12-07 on alpha.4.3, with §4's third point
+amended (see Implementation notes).
 Date: 2026-12-07
 Answers: fiig-bench GAPS G3.
 Amends: `grammar.md` (expression operators and precedence), ADR 0019
@@ -173,11 +176,12 @@ arithmetic: `a + b << 2` is `(a + b) << 2` in C, Java, Rust and here, but
 - **`>>` and `>>>` are adjacent `>` tokens** after an operand, read as
   one operator only when nothing separates them. Types are untouched:
   `List<List<int>>` still closes with two `>`.
-- **Inside a binary literal's segment, a shift needs parentheses:**
-  `<<(h >> 13): u32be>>`. Otherwise the `>>` would close the literal. The
-  parser reports a bare shift in a segment and shows the parenthesized
-  form. This is the one place the operators and ADR 0058 meet, and Rust
-  has the same kind of rule where `>>` meets generics.
+- **Inside a binary literal's segment, a shift needs no parentheses**
+  (amended at implementation). A segment's value always ends at its `:`,
+  and the closing `>>` comes after the encoding, never after a value, so
+  `<<h >> 13: u32be>>` reads one way only. The proposal asked for
+  `<<(h >> 13): u32be>>`; that rule guarded against an ambiguity the
+  grammar doesn't have.
 
 ### 5. Wrapping arithmetic stays named
 
@@ -197,8 +201,8 @@ so they don't pay §Context's formula-call cost.
 
 ### 6. murmur2 is rewritten
 
-The bundled Kafka codec's murmur2 drops `xor32` and `mul32`, and
-fiig-bench's port follows, so the gain is measured. Its step, beside the
+The bundled Kafka codec's murmur2 drops `xor32` and `mul32`; fiig-bench's
+port can follow, so the gain is measured there too. Its step, beside the
 Java client it copies:
 
 ```fiig
@@ -265,12 +269,47 @@ k = math.mulWrapping(k, m) & 0xFFFFFFFF;    // k *= m;
 
 ## Open questions
 
-1. **Precedence: Rust's (§3) or Go's.** Rust's keeps ported C and Java
-   reading the same; Go's has fewer levels.
-2. **`>>>`, or `math.shiftRightUnsigned`.** The operator is Java's and
-   JavaScript's; a formula keeps the operator set to C's five.
-3. **`<<` dropping bits** (§2), or a checked form beside it, in the
-   `addOrNone` style.
-4. **More now or later:** rotations (murmur3, xxHash), `bitCount`,
-   `leadingZeros`/`trailingZeros` (varint sizing). The proposal holds them
-   until a driver needs one, as `math` formulas.
+Settled at acceptance, as proposed:
+
+1. **Precedence:** Rust's (§3), not Go's.
+2. **`>>>`** is an operator, not `math.shiftRightUnsigned`.
+3. **`<<` drops bits** (§2); no checked form for now.
+4. **Rotations, `bitCount`, `leadingZeros`/`trailingZeros`** wait until a
+   driver needs one, as `math` formulas.
+
+## Implementation notes (2026-12-07)
+
+- `compiler/lexer` reads `&`, `^` and `~`; `<<` stays one token and `>>`
+  stays two. `compiler/parser` adds `parseBitOr`, `parseBitXor`,
+  `parseBitAnd` and `parseShift` between comparison and `+ -`, and
+  `shiftOp` reads `>>` and `>>>` only from `>` tokens that touch. `~x` is
+  its own node, `syntax.BitNotExpr`. The parser's hint for `&` ("write
+  `&&`") became the checker's A1 for `&` or `|` on two bools.
+- `compiler/constant` folds the operators over integer constants with
+  big.Int, whose infinite two's complement agrees with int64 wherever the
+  result fits. A constant shift count outside 0 to 63, `1 << 63` (outside
+  int64), or a fractional operand is a compile error.
+- `compiler/runtime`: `intArith` takes the bit operators, so compiled
+  code's int lanes run them with no new paths, and `intFault` words a bad
+  shift count. `compileWrapping` runs the three Wrapping formulas as
+  operators. `TestCompiledBodiesMatchTheTreeWalk` gained bit operators and
+  a shift-count fault.
+- `fiig fmt` prints them; `tooling/textmategen` and the IntelliJ lexer
+  colour `&`, `^` and `~` as operators. The IntelliJ lexer still colours
+  every `<<` as a binary literal's bracket, a shift's too: it has no
+  parser to tell the two apart.
+- Kafka's `Utils.murmur2` vectors (`test/scenarios/Encoding.fiig`) pass
+  unchanged.
+
+### Results
+
+`go test ./compiler/runtime -run '^$' -bench Murmur2 -benchmem -count 5`,
+10,000 keys, AMD Ryzen 9 7950X, the machine shared, so best of five:
+
+| | Time per run | Allocations per run |
+|---|---|---|
+| Before (9158b2a) | 86 ms | 1,351,324 |
+| After | 14 ms | 247,796 |
+
+About 6x faster, with 5.5x fewer allocations; `testdata/bench.json`
+records the new count. The `while` workload is unchanged.

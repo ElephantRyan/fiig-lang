@@ -427,13 +427,11 @@ formulas codec {
     // ADR 0113 §3: the Java client's murmur2 (org.apache.kafka.common.utils.
     // Utils.murmur2), so a key lands on the partition a Java producer would
     // pick. Returned as the unsigned 32-bit value; Java's int is the same bits.
-    // fiig ints fault on overflow (ADR 0063) and have no bit operators, so the
-    // 32-bit arithmetic is spelled out: XOR on four bytes, shifts as division
-    // or multiplication by a power of two, and multiplication split in halves
-    // so no product passes 2^49.
+    // Java's int arithmetic wraps at 32 bits, so each multiply here wraps
+    // (ADR 0160 §5) and keeps the low 32 bits.
     formula murmur2(data: bytes) -> int {
-        m = 1540483477;
-        h: int = xor32(2538058380, data.length() % 4294967296);
+        m = 0x5bd1e995;
+        h: int = 0x9747b28c ^ (data.length() & 0xFFFFFFFF);
         blocks = data.length() / 4;
         i: int = 0;
         while (i < blocks) {
@@ -446,32 +444,32 @@ formulas codec {
                 _ -> None
             }
 
-            k = mul32(k, m);
-            k = xor32(k, k / 16777216);
-            k = mul32(k, m);
-            h = mul32(h, m);
-            h = xor32(h, k);
+            k = math.mulWrapping(k, m) & 0xFFFFFFFF;
+            k = k ^ (k >>> 24);
+            k = math.mulWrapping(k, m) & 0xFFFFFFFF;
+            h = math.mulWrapping(h, m) & 0xFFFFFFFF;
+            h = h ^ k;
             i = i + 1;
         }
 
         tail = blocks * 4;
         left = data.length() - tail;
         if (left == 3) {
-            h = xor32(h, data.at(tail + 2) * 65536);
+            h = h ^ (data.at(tail + 2) << 16);
         }
 
         if (left >= 2) {
-            h = xor32(h, data.at(tail + 1) * 256);
+            h = h ^ (data.at(tail + 1) << 8);
         }
 
         if (left >= 1) {
-            h = xor32(h, data.at(tail));
-            h = mul32(h, m);
+            h = h ^ data.at(tail);
+            h = math.mulWrapping(h, m) & 0xFFFFFFFF;
         }
 
-        h = xor32(h, h / 8192);
-        h = mul32(h, m);
-        h = xor32(h, h / 32768);
+        h = h ^ (h >>> 13);
+        h = math.mulWrapping(h, m) & 0xFFFFFFFF;
+        h = h ^ (h >>> 15);
         return h;
     }
 }
@@ -568,20 +566,5 @@ private {
             headers: bytes
         >>;
         return <<codec.varint(inner.length()): bytes, inner: bytes>>;
-    }
-
-    // a * b modulo 2^32, for a and b below 2^32.
-    mul32(a: int, b: int) -> int {
-        low = a % 65536;
-        high = a / 65536;
-        return (low * b + (high * b % 65536) * 65536) % 4294967296;
-    }
-
-    // a XOR b, for a and b below 2^32.
-    xor32(a: int, b: int) -> int {
-        return match (<<a: u32be>>.xor(<<b: u32be>>)) {
-            <<value: u32be>> -> value,
-            _ -> 0
-        }
     }
 }

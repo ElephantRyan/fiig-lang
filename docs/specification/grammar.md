@@ -691,11 +691,15 @@ expression      ::= default-expression
 default-expression ::= or-expression { '??' or-expression }      -- ADR 0142 §3: a default for `T | None`; beside `&&`/`||` it needs parentheses
 or-expression   ::= and-expression { '||' and-expression }   -- `||` is bool only
 and-expression  ::= comparison { '&&' comparison }
-comparison      ::= additive [ comparison-op additive ] [ '?' ]
+comparison      ::= bit-or [ comparison-op bit-or ] [ '?' ]
 comparison-op   ::= '==' | '!=' | '<' | '<=' | '>' | '>='
+bit-or          ::= bit-xor { '|' bit-xor }                     -- ADR 0160: int only
+bit-xor         ::= bit-and { '^' bit-and }
+bit-and         ::= shift { '&' shift }
+shift           ::= additive { ( '<<' | '>>' | '>>>' ) additive } -- `>>`, `>>>`: touching `>` tokens
 additive        ::= multiplicative { ( '+' | '-' ) multiplicative }
 multiplicative  ::= unary { ( '*' | '/' | '%' ) unary }
-unary           ::= '-' unary | postfix-expression
+unary           ::= '-' unary | '~' unary | postfix-expression
 postfix-expression ::= primary { '.' field-name | '(' [ arguments ] ')' }
 arguments  ::= argument { ',' argument }
 argument   ::= [ field-name ':' ] expression
@@ -746,7 +750,8 @@ binary-expr  ::= '<<' [ expression ':' encoding { ',' expression ':' encoding } 
   before `fiig.http` (ADR 0074). A qualified type whose alias no `use`
   line of the file binds (`reply: http.Reply` without `use fiig.http`) is
   an unresolved type.
-- `!` and unary `-` are the only unary operators. `!` wraps a whole
+- `!`, unary `-` and `~` (ADR 0160) are the only unary operators; `~`
+  binds as unary `-` does. `!` wraps a whole
   `postfix-expression`, so `!input.email.contains("@")` is
   `!(input.email.contains("@"))`; unary `-` wraps a full `unary` so it binds
   looser than postfix access/calls but tighter than `*`/`/`/`%`
@@ -768,8 +773,20 @@ binary-expr  ::= '<<' [ expression ':' encoding { ',' expression ':' encoding } 
   result over 34 digits is a fault, never a rounded value. `/` on decimals
   is a compile error naming `math.divide`, since most quotients have no
   exact decimal value (ADR 0064 §3).
+- Bit operators (`& | ^ ~ << >> >>>`, ADR 0160) apply to `int` only, on
+  int64's two's complement bits, so `~5` is `-6` and negative values are
+  not an error. `&` or `|` on two `bool`s is A1, naming `&&` or `||`.
+  `>>` keeps the sign and `>>>` shifts in zeros. A shift's count outside 0
+  to 63 is a fault, never masked; `<<` drops the bits shifted out of the
+  top. After an operand `<<` is a shift; where a value starts it opens a
+  `binary-expr`. `>>` and `>>>` are two or three `>` tokens with nothing
+  between them, so `List<List<int>>` still closes with two, and a
+  segment's value ends at its `:`, so `<<h >> 13: u32be>>` needs no
+  parentheses. Wrapping arithmetic is named: `math.addWrapping`,
+  `math.subWrapping`, `math.mulWrapping`.
 - Number literals are untyped constants (ADR 0048 §2.4), as in Go. A
-  constant expression — literals under `-`, parentheses, and `+ - * / %` —
+  constant expression — literals under `-`, parentheses, and `+ - * / %`,
+  and over integers `~` and the bit operators —
   is evaluated exactly at compile time and takes its type where it lands:
   a parameter, field, return, typed binding, or the other operand of an
   arithmetic or comparison operator. With nothing to land in it takes a
@@ -786,8 +803,10 @@ binary-expr  ::= '<<' [ expression ':' encoding { ',' expression ':' encoding } 
   (`1.50`); a computed constant takes the smallest one (`2.5`).
   Precedence is the universal convention (`*`/`/`/`%` tighter than `+`/`-`,
   both tighter than comparison), deliberately unoriginal rather than a
-  guess. Below them come comparison, then `&&`, then `||`, then `??`
-  (ADR 0142 §3).
+  guess. Between `+`/`-` and comparison come the shifts, then `&`, `^` and
+  `|`, in Rust's order (ADR 0160 §3), so `x & mask == 0` is
+  `(x & mask) == 0`. Below them come comparison, then `&&`, then `||`,
+  then `??` (ADR 0142 §3).
 - Comparison operands (ADR 0052): `==` and `!=` take two operands of one
   type (M2), where one side being assignable to the other counts, so
   `x == None` is legal for `x: T | None`; an `int` and a `float` are two

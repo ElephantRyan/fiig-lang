@@ -139,6 +139,7 @@ class FiigLexer : LexerBase() {
             '.' -> FiigTokens.DOT
             ':' -> FiigTokens.COLON
             '<', '>', '?', '=', '|', '*', '+', '-', '/', '%', '!' -> FiigTokens.OPERATOR
+            '&', '^', '~' -> FiigTokens.OPERATOR // ADR 0160: bit operators
             ';' -> FiigTokens.SEMICOLON // ADR 0142 §1
             else -> FiigTokens.BAD_CHARACTER
         }

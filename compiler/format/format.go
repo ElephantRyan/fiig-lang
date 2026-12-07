@@ -1625,6 +1625,8 @@ func printExpr(e syntax.Expr) string {
 		return "!" + printExpr(e.Operand)
 	case *syntax.NegExpr:
 		return "-" + printExpr(e.Operand)
+	case *syntax.BitNotExpr:
+		return "~" + printExpr(e.Operand)
 	case *syntax.BinaryExpr:
 		return printBinary(e)
 	case *syntax.TryExpr:

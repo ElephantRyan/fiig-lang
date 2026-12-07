@@ -307,6 +307,10 @@
           "name": "keyword.operator.coalesce.fiig"
         },
         {
+          "match": "[&^~]",
+          "name": "keyword.operator.bitwise.fiig"
+        },
+        {
           "match": "=",
           "name": "keyword.operator.assignment.fiig"
         },

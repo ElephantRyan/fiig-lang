@@ -74,6 +74,15 @@ class FiigLexerTest : TestCase() {
         assertTrue(FiigTokens.OPERATOR to "!=" in tokens("a != b"))
     }
 
+    // ADR 0160: `&`, `^` and `~`, which used to be bad characters.
+    fun testBitOperators() {
+        val got = tokens("x = ~a & b ^ c | d;").filter { it.first != FiigTokens.WHITE_SPACE }
+        for (op in listOf("~", "&", "^", "|")) {
+            assertTrue(op, FiigTokens.OPERATOR to op in got)
+        }
+        assertTrue(got.none { it.first == FiigTokens.BAD_CHARACTER })
+    }
+
     // Contextual declaration words read as keywords only where the parser
     // reads them: at the start of a line, before a name.
     fun testDeclarationWords() {

@@ -53,6 +53,7 @@ var (
 	toInt        = []MathForm{{params(floatType, "x"), intType}, {params(decimalType, "x"), intType}}
 	anyOne       = []MathForm{{params(intType, "x"), intType}, {params(floatType, "x"), floatType}, {params(decimalType, "x"), decimalType}}
 	anyPair      = []MathForm{{params(intType, "a", "b"), intType}, {params(floatType, "a", "b"), floatType}, {params(decimalType, "a", "b"), decimalType}}
+	intPair      = []MathForm{{params(intType, "a", "b"), intType}}
 	anyOrNone    = []MathForm{{params(intType, "a", "b"), orNone(intType)}, {params(floatType, "a", "b"), orNone(floatType)}, {params(decimalType, "a", "b"), orNone(decimalType)}}
 	// ADR 0064 §4: places and rounding are required and named, since a
 	// default would hide a choice a domain's conventions usually make.
@@ -104,6 +105,13 @@ var mathFormulas = map[string][]MathForm{
 	"subOrNone": anyOrNone,
 	"mulOrNone": anyOrNone,
 	"divOrNone": {{params(floatType, "a", "b"), orNone(floatType)}},
+
+	// ADR 0160 §5: int64's two's complement arithmetic, wrapping where
+	// `+ - *` fault. A narrower width is a mask: `mulWrapping(a, b) &
+	// 0xFFFFFFFF` is a 32-bit multiply.
+	"addWrapping": intPair,
+	"subWrapping": intPair,
+	"mulWrapping": intPair,
 
 	// ADR 0064 §3 and §3a.
 	"divide":   {{append(params(decimalType, "a", "b"), placesAndRounding...), decimalType}},

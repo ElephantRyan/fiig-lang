@@ -57,8 +57,6 @@ func hintAt(w []lexer.Token, j int, firstMsg string) (string, bool) {
 	}
 	lineStart := j == 0 || w[j-1].Start.Line != t.Start.Line
 	switch {
-	case t.Kind == lexer.Illegal && t.Text == "&":
-		return "`&` isn't an operator; write `&&` (conditions are `a && b`, `a || b`, `!a`, ADR 0142)", true
 	case (t.Kind == lexer.Plus || t.Kind == lexer.Minus) && next.Kind == t.Kind && adjacent(t, next):
 		op := "+"
 		if t.Kind == lexer.Minus {

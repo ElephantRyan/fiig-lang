@@ -293,6 +293,7 @@ func Grammar() rule {
 				// as compiler/lexer reads it.
 				match(`&&|\|\||!`, "keyword.operator.logical.fiig"),
 				match(`\?\?`, "keyword.operator.coalesce.fiig"),
+				match(`[&^~]`, "keyword.operator.bitwise.fiig"), // ADR 0160
 				match(`=`, "keyword.operator.assignment.fiig"),
 				match(`[-+*/%]`, "keyword.operator.arithmetic.fiig"),
 				match(`\?`, "keyword.operator.propagate.fiig"),

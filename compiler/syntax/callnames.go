@@ -133,6 +133,8 @@ func CollectExprCallNames(e Expr, out map[string]bool) {
 		CollectExprCallNames(e.Operand, out)
 	case *NegExpr:
 		CollectExprCallNames(e.Operand, out)
+	case *BitNotExpr:
+		CollectExprCallNames(e.Operand, out)
 	case *BinaryExpr:
 		CollectExprCallNames(e.Left, out)
 		CollectExprCallNames(e.Right, out)
@@ -284,6 +286,8 @@ func walkExpr(e Expr, visit func(Expr)) {
 	case *NotExpr:
 		walkExpr(e.Operand, visit)
 	case *NegExpr:
+		walkExpr(e.Operand, visit)
+	case *BitNotExpr:
 		walkExpr(e.Operand, visit)
 	case *BinaryExpr:
 		walkExpr(e.Left, visit)

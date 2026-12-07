@@ -175,9 +175,8 @@ func workloadMurmur2(b testing.TB) workloadRun {
 	if err != nil {
 		b.Fatal(err)
 	}
-	// The codec group's murmur2 and its two helpers, as one conversion
-	// and its private block, so the benchmark needs nothing else of the
-	// package.
+	// The codec group's murmur2, as a conversion, so the benchmark needs
+	// nothing else of the package.
 	src := string(data)
 	block := func(start string) string {
 		i := strings.Index(src, start)
@@ -188,8 +187,7 @@ func workloadMurmur2(b testing.TB) workloadRun {
 	}
 	murmur := "conversion " + strings.TrimPrefix(block("    formula murmur2("), "    formula ")
 	murmur = strings.ReplaceAll(murmur, "\n    ", "\n")
-	helpers := "private {\n" + block("    mul32(") + "\n" + block("    xor32(") + "}\n"
-	in := benchInterp(b, murmur+"\n"+helpers, `activity hashAll(keys: List<bytes>) -> int {
+	in := benchInterp(b, murmur, `activity hashAll(keys: List<bytes>) -> int {
     total: int = 0;
     for (key in keys) {
         total = (total + murmur2(key)) % 1000000007;

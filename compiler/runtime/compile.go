@@ -252,7 +252,8 @@ func isArithmetic(e syntax.Expr) bool {
 		return false
 	}
 	switch b.Op {
-	case syntax.OpAdd, syntax.OpSub, syntax.OpMul, syntax.OpDiv, syntax.OpMod:
+	case syntax.OpAdd, syntax.OpSub, syntax.OpMul, syntax.OpDiv, syntax.OpMod,
+		syntax.OpBitAnd, syntax.OpBitOr, syntax.OpBitXor, syntax.OpShl, syntax.OpShr, syntax.OpUshr:
 		return true
 	}
 	return false
@@ -573,6 +574,18 @@ func compileExpr(e syntax.Expr, r *resolver) cexpr {
 		return compileBinary(e, r)
 	case *syntax.NegExpr:
 		return compileNeg(e, r)
+	case *syntax.BitNotExpr:
+		operand := compileInt(e.Operand, r)
+		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+			n, v, earlyReturn, fault := operand(in, ctx, env)
+			if fault != nil || earlyReturn {
+				return v, earlyReturn, fault
+			}
+			if v != nil {
+				return nil, false, Faultf("`~` operand is not an int (got %s)", v)
+			}
+			return intValue(^n), false, nil
+		}
 	case *syntax.MatchExpr:
 		return compileMatchValue(e.Match, r)
 	case *syntax.MapLit:
@@ -1075,7 +1088,8 @@ func compileBinary(e *syntax.BinaryExpr, r *resolver) cexpr {
 			}
 			return rb, false, nil
 		}
-	case syntax.OpAdd, syntax.OpSub, syntax.OpMul, syntax.OpDiv, syntax.OpMod:
+	case syntax.OpAdd, syntax.OpSub, syntax.OpMul, syntax.OpDiv, syntax.OpMod,
+		syntax.OpBitAnd, syntax.OpBitOr, syntax.OpBitXor, syntax.OpShl, syntax.OpShr, syntax.OpUshr:
 		arith := compileInt(e, r)
 		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 			n, v, earlyReturn, fault := arith(in, ctx, env)
@@ -1177,9 +1191,19 @@ func (in *Interp) intBinary(e *syntax.BinaryExpr, ln int64, lv Value, rn int64, 
 		}
 		n, ok := intArith(e.Op, ln, rn)
 		if !ok {
-			return 0, nil, false, Faultf("integer overflow at %s: %d %s %d does not fit in int", e.Start, ln, e.Op, rn)
+			return 0, nil, false, intFault(e, ln, rn)
 		}
 		return n, nil, false, nil
+	}
+	if syntax.IsBitOp(e.Op) {
+		// Bit operators are int only (ADR 0160); applyBinary says what
+		// else arrived.
+		v, _, fault := in.applyBinary(e, boxed(ln, lv), boxed(rn, rv))
+		if fault != nil {
+			return 0, nil, false, fault
+		}
+		n, v := lane(v)
+		return n, v, false, nil
 	}
 	if isFloatLane(lv) && isFloatLane(rv) {
 		// applyBinary's float arithmetic, unboxed (ADR 0154 tier 2).
@@ -1404,7 +1428,8 @@ func compileInt(e syntax.Expr, r *resolver) cint {
 		return compileInt(e.Inner, r)
 	case *syntax.BinaryExpr:
 		switch e.Op {
-		case syntax.OpAdd, syntax.OpSub, syntax.OpMul, syntax.OpDiv, syntax.OpMod:
+		case syntax.OpAdd, syntax.OpSub, syntax.OpMul, syntax.OpDiv, syntax.OpMod,
+			syntax.OpBitAnd, syntax.OpBitOr, syntax.OpBitXor, syntax.OpShl, syntax.OpShr, syntax.OpUshr:
 			left, right := compileInt(e.Left, r), compileInt(e.Right, r)
 			general := func(in *Interp, ctx context.Context, env *Env) (int64, Value, bool, *Fault) {
 				ln, lv, earlyReturn, fault := left(in, ctx, env)

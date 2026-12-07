@@ -60,6 +60,11 @@ func compileCall(e *syntax.CallExpr, r *resolver) cexpr {
 		}
 		return compileDeclCall(e, callee.Name, args, fallback)
 	case *syntax.FieldAccess:
+		if target, ok := callee.Target.(*syntax.Ident); ok && target.Name == types.MathGroup {
+			if wrap := compileWrapping(e, callee.Field, r); wrap != nil {
+				return wrap
+			}
+		}
 		if target, ok := callee.Target.(*syntax.Ident); ok && target.Name == types.JsonGroup {
 			// json.decode reads into the type the checker recorded on the
 			// call, which DecodeInto holds too (ADR 0073 §2).
@@ -320,4 +325,33 @@ func hasNamedArg(args []syntax.Arg) bool {
 		}
 	}
 	return false
+}
+
+// compileWrapping is math.addWrapping, subWrapping or mulWrapping run as
+// an operator, in int64, with no formula call (ADR 0160 §5): hashes call
+// them in their innermost loop. nil for any other member, or for
+// arguments named out of order, which callMath binds.
+func compileWrapping(e *syntax.CallExpr, member string, r *resolver) cexpr {
+	op, ok := wrappingOps[member]
+	if !ok || len(e.Args) != 2 {
+		return nil
+	}
+	if a, b := e.Args[0].Name, e.Args[1].Name; (a != "" && a != "a") || (b != "" && b != "b") {
+		return nil
+	}
+	left, right := compileInt(e.Args[0].Value, r), compileInt(e.Args[1].Value, r)
+	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+		ln, lv, earlyReturn, fault := left(in, ctx, env)
+		if fault != nil || earlyReturn {
+			return lv, earlyReturn, fault
+		}
+		rn, rv, earlyReturn, fault := right(in, ctx, env)
+		if fault != nil || earlyReturn {
+			return rv, earlyReturn, fault
+		}
+		if lv != nil || rv != nil {
+			return nil, false, Faultf("math.%s takes two ints, not %s and %s", member, boxed(ln, lv), boxed(rn, rv))
+		}
+		return intValue(wrapping(op, ln, rn)), false, nil
+	}
 }

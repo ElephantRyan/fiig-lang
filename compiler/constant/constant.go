@@ -1,6 +1,7 @@
 // Package constant evaluates untyped constant expressions (ADR 0048 §2.4):
 // number literals, the prelude math group's constants (`math.pi`), and
-// `-`, parentheses, and `+ - * / %` over them. A
+// `-`, parentheses, and `+ - * / %` over them, and ADR 0160's bit
+// operators over integer constants. A
 // constant has an exact value and a kind but no type; the checker gives it
 // a type where it lands, and rounds it once, there. Go's constants work the
 // same way (go/constant), and so does the one wart ADR 0048 names: `7 / 2`
@@ -86,9 +87,19 @@ func Eval(e syntax.Expr) (v Value, ok bool, err *Error) {
 			return v, ok, err
 		}
 		return Value{Kind: v.Kind, Rat: new(big.Rat).Neg(v.Rat), Irrational: v.Irrational}, true, nil
+	case *syntax.BitNotExpr:
+		v, ok, err := Eval(e.Operand)
+		if !ok || err != nil {
+			return v, ok, err
+		}
+		if v.Kind != Int {
+			return Value{}, true, &Error{At: e.Start, Msg: "`~` takes an integer, not a fractional constant (ADR 0160)"}
+		}
+		return Value{Kind: Int, Rat: new(big.Rat).SetInt(new(big.Int).Not(v.Rat.Num()))}, true, nil
 	case *syntax.BinaryExpr:
 		switch e.Op {
 		case syntax.OpAdd, syntax.OpSub, syntax.OpMul, syntax.OpDiv, syntax.OpMod:
+		case syntax.OpBitAnd, syntax.OpBitOr, syntax.OpBitXor, syntax.OpShl, syntax.OpShr, syntax.OpUshr:
 		default:
 			return Value{}, false, nil
 		}
@@ -106,9 +117,51 @@ func Eval(e syntax.Expr) (v Value, ok bool, err *Error) {
 		if rerr != nil {
 			return Value{}, true, rerr
 		}
+		if syntax.IsBitOp(e.Op) {
+			return bits(e, l, r)
+		}
 		return arith(e, l, r)
 	}
 	return Value{}, false, nil
+}
+
+// bits folds a bit operator over two integer constants (ADR 0160). big.Int
+// works on an infinite two's complement, which is int64's for every value
+// that fits, so `~0 & 0xFF` folds to what the program would compute. A
+// left shift keeps every bit, so `1 << 63` is a constant outside int64 and
+// an error where it lands, as Go's constants are. `>>>` needs a width, so
+// its left side must fit int64.
+func bits(e *syntax.BinaryExpr, l, r Value) (Value, bool, *Error) {
+	if l.Kind != Int || r.Kind != Int {
+		return Value{}, true, &Error{At: e.Start, Msg: fmt.Sprintf("`%s` takes integers, not a fractional constant (ADR 0160)", e.Op)}
+	}
+	a, b := l.Rat.Num(), r.Rat.Num()
+	out := new(big.Int)
+	switch e.Op {
+	case syntax.OpBitAnd:
+		out.And(a, b)
+	case syntax.OpBitOr:
+		out.Or(a, b)
+	case syntax.OpBitXor:
+		out.Xor(a, b)
+	default:
+		if !b.IsInt64() || b.Int64() < 0 || b.Int64() > 63 {
+			return Value{}, true, &Error{At: e.Start, Msg: fmt.Sprintf("constant shift count %s is outside 0 to 63 (ADR 0160)", b)}
+		}
+		n := uint(b.Int64())
+		switch e.Op {
+		case syntax.OpShl:
+			out.Lsh(a, n)
+		case syntax.OpShr:
+			out.Rsh(a, n)
+		case syntax.OpUshr:
+			if !a.IsInt64() {
+				return Value{}, true, &Error{At: e.Start, Msg: fmt.Sprintf("constant %s does not fit in int, so `>>>` has no width to shift zeros into (ADR 0160)", a)}
+			}
+			out.SetUint64(uint64(a.Int64()) >> n)
+		}
+	}
+	return Value{Kind: Int, Rat: new(big.Rat).SetInt(out)}, true, nil
 }
 
 func arith(e *syntax.BinaryExpr, l, r Value) (Value, bool, *Error) {

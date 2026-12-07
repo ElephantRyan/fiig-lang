@@ -3,7 +3,8 @@
 Status: Accepted (2026-11-20; the owner approved it in review). Implemented 2026-11-20.
 Amended by ADR 0152 (2026-11-26): the package is
 `com.degeneratedevelopment.kafka`, bundled with the toolchain, not part of
-the standard library.
+the standard library. Amended by ADR 0160 (2026-12-07): murmur2 uses bit
+operators and `math.mulWrapping`, not `bytes.xor` and a split multiply.
 Date: 2026-11-20
 Related: ADR 0042 (the socket floor), ADR 0058 (binary patterns), ADR
 0060 (Socket), ADR 0063 (int overflow faults), ADR 0071 (config), ADR

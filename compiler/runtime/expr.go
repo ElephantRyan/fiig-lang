@@ -98,6 +98,16 @@ func (in *Interp) evalExpr(ctx context.Context, e syntax.Expr, env *Env) (Value,
 			return nil, false, Faultf("integer overflow at %s: -(%d) does not fit in int", e.Start, n)
 		}
 		return Int(neg), false, nil
+	case *syntax.BitNotExpr:
+		v, earlyReturn, fault := in.evalExpr(ctx, e.Operand, env)
+		if fault != nil || earlyReturn {
+			return v, earlyReturn, fault
+		}
+		n, ok := v.(Int)
+		if !ok {
+			return nil, false, Faultf("`~` operand is not an int (got %s)", v)
+		}
+		return Int(^n), false, nil
 	case *syntax.BinaryExpr:
 		return in.evalBinary(ctx, e, env)
 	case *syntax.TryExpr:
@@ -257,6 +267,17 @@ func (in *Interp) applyBinary(e *syntax.BinaryExpr, left, right Value) (Value, b
 		n, ok := intArith(e.Op, int64(li), int64(ri))
 		if !ok {
 			return nil, false, Faultf("integer overflow at %s: %d %s %d does not fit in int", e.Start, li, e.Op, ri)
+		}
+		return Int(n), false, nil
+	case syntax.OpBitAnd, syntax.OpBitOr, syntax.OpBitXor, syntax.OpShl, syntax.OpShr, syntax.OpUshr:
+		li, lok := left.(Int)
+		ri, rok := right.(Int)
+		if !lok || !rok {
+			return nil, false, Faultf("`%s` operands are %s and %s, not two ints", e.Op, left, right)
+		}
+		n, ok := intArith(e.Op, int64(li), int64(ri))
+		if !ok {
+			return nil, false, intFault(e, int64(li), int64(ri))
 		}
 		return Int(n), false, nil
 	case syntax.OpEq:
