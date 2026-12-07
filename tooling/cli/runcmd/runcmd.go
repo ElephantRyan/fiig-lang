@@ -202,7 +202,11 @@ func Main(name string, argv []string, factories runtime.FactoryRegistry) {
 
 	params, found := runprogram.DeclParams(universe, name)
 	if !found {
-		fmt.Fprintf(os.Stderr, "no rule/conversion/activity/gateway/workflow named %q\n", name)
+		hint := ""
+		if loaded != nil {
+			hint = runprogram.DidYouMean(runprogram.FolderNames(loaded.Packages, loaded.Manifest.Path, name, runprogram.IsCallable))
+		}
+		fmt.Fprintf(os.Stderr, "no rule/conversion/activity/gateway/workflow named %q%s\n", name, hint)
 		os.Exit(1)
 	}
 

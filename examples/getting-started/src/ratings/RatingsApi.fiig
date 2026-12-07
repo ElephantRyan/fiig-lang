@@ -1,4 +1,4 @@
-// The HTTP surface: fiig serve -caps caps.json . ratingsApi
+// The HTTP surface: fiig serve -caps caps.json . ratings.ratingsApi
 adapter http ratingsApi {
     POST "/ratings" -> rate(input: NewRating)
             consumes "application/json"

@@ -56,6 +56,10 @@ so a program migrates once per release, and each is listed under
 
 ### Fixed
 
+- **A bare name that a folder package declares says its qualified one**:
+  `fiig serve . scoringApi` and `fiig run . rate` now end with `name it
+  scoring.scoringApi` (ADR 0105), and getting-started's adapter comment
+  shows `ratings.ratingsApi`, the form that works (fiig-bench G5).
 - **A program can't call a database driver** (Q5, ADR 0082 §3 amended).
   Q1 keeps SQL text a literal for `Database`, but a driver such as
   `com.degeneratedevelopment.postgres`'s `Postgres` takes its SQL as a

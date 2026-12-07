@@ -511,7 +511,7 @@ func findAdapters(names []string, files []*syntax.File, packages types.Packages,
 			}
 		}
 		if decl == nil {
-			return nil, fmt.Errorf("no adapter named %q", name)
+			return nil, fmt.Errorf("no adapter named %q%s", name, runprogram.DidYouMean(runprogram.FolderNames(packages, modulePath, name, runprogram.IsAdapter)))
 		}
 		out = append(out, adapter.Served{Decl: decl})
 	}
