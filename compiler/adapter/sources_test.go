@@ -21,7 +21,7 @@ func handlerFor(t *testing.T, srcs ...string) http.Handler {
 	return handlerWithLimits(t, DefaultLimits(), srcs...)
 }
 
-func handlerWithLimits(t *testing.T, l Limits, srcs ...string) http.Handler {
+func handlerWithLimits(t testing.TB, l Limits, srcs ...string) http.Handler {
 	t.Helper()
 	var files []*syntax.File
 	var ad *syntax.AdapterDecl

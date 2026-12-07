@@ -179,7 +179,7 @@ func httpRouteHandler(route *syntax.Route, plan routePlan, u *types.Universe, in
 			// A JSON body bound as bytes is passed as it arrived, unparsed,
 			// for the workflow to check and decode (ADR 0077 §3).
 			req.bodyIsJSON = httpspec.IsJSON(consumes) && !isBytes(plan.bodyType)
-			raw, err := io.ReadAll(r.Body)
+			raw, err := readBody(r)
 			if err != nil {
 				lim.bodyError(w, r, err)
 				return
@@ -281,4 +281,20 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+// readBody reads r's body: into one buffer of its declared length when it
+// has one, which wrap has already checked against MAX_BODY_BYTES, rather
+// than growing a buffer as io.ReadAll does (ADR 0154 tier 3). A body
+// shorter than its declared length is net/http's io.ErrUnexpectedEOF either
+// way.
+func readBody(r *http.Request) ([]byte, error) {
+	if r.ContentLength <= 0 {
+		return io.ReadAll(r.Body)
+	}
+	buf := make([]byte, r.ContentLength)
+	if _, err := io.ReadFull(r.Body, buf); err != nil {
+		return nil, err
+	}
+	return buf, nil
 }

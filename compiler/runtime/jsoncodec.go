@@ -286,7 +286,7 @@ func (d listDec) decode(r *jsonReader, depth int) (Value, bool) {
 		return nil, false
 	}
 	r.at++
-	elems := []Value{}
+	elems := make([]Value, 0, 8) // most lists a request carries are short
 	r.space()
 	if r.at < len(r.data) && r.data[r.at] == ']' {
 		r.at++
