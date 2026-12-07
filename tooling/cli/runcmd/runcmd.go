@@ -36,7 +36,7 @@
 //
 // Usage:
 //
-//	run-cli [-json] [-args '{"id":"c1"}'] [-caps caps.json] [-trace] [-workspace <dir>]... <root> <declName>
+//	run-cli [-json] [-args '{"id":"c1"}'] [-arg-file name=path]... [-caps caps.json] [-trace] [-workspace <dir>]... <root> <declName>
 //	run-cli -replay <id> [-source <name>] [-json] [-caps caps.json] [-trace] [-workspace <dir>]... <root> <streamAdapter>
 package runcmd
 
@@ -72,6 +72,8 @@ func Main(name string, argv []string, factories runtime.FactoryRegistry) {
 	jsonOut := fs.Bool("json", false, "print the result (or fault) as JSON instead of plain text")
 	argsJSON := fs.String("args", "{}", "JSON object of arguments, keyed by parameter name")
 	argsFile := fs.String("args-file", "", "a file holding -args's JSON object, or - for stdin, so a secret argument stays out of the command line")
+	var fileArgs argFiles
+	fs.Var(&fileArgs, "arg-file", "name=path: bind the bytes or string parameter name to the raw contents of the file at path, or of stdin for -; repeatable")
 	capsPath := fs.String("caps", "", "path to a JSON file of scripted capability responses")
 	migrateFlag := fs.String("migrate", "apply", "apply pending migrations before running, or check: refuse to run while any are pending (ADR 0096 §2)")
 	trace := fs.Bool("trace", false, "print the call tree (compiler/runtime.Span) to stderr after running")
@@ -84,7 +86,7 @@ func Main(name string, argv []string, factories runtime.FactoryRegistry) {
 	fs.Var(&workspaces, "workspace", "directory to search for root's package dependencies (compiler/loader); repeatable. Omitted, only the packages fiig ships are searched (ADR 0074)")
 	fs.Parse(argv)
 	if fs.NArg() != 2 {
-		fmt.Fprintln(os.Stderr, "usage: "+name+" [-json] [-args JSON | -args-file FILE] [-caps FILE] [-env-file FILE] [-migrate apply|check] [-trace] [-workspace DIR]... <root> <declName>")
+		fmt.Fprintln(os.Stderr, "usage: "+name+" [-json] [-args JSON | -args-file FILE] [-arg-file NAME=PATH]... [-caps FILE] [-env-file FILE] [-migrate apply|check] [-trace] [-workspace DIR]... <root> <declName>")
 		fmt.Fprintln(os.Stderr, "       "+name+" -replay ID [-source NAME] [-log-format text|json] [-log-level LEVEL] [-json] [-caps FILE] [-env-file FILE] [-migrate apply|check] [-trace] [-workspace DIR]... <root> <streamAdapter>")
 		os.Exit(2)
 	}
@@ -101,8 +103,8 @@ func Main(name string, argv []string, factories runtime.FactoryRegistry) {
 	}
 
 	if *replay != "" {
-		if *argsJSON != "{}" || *argsFile != "" {
-			fmt.Fprintln(os.Stderr, "error: -replay takes its argument from the element; -args and -args-file don't apply")
+		if *argsJSON != "{}" || *argsFile != "" || len(fileArgs) > 0 {
+			fmt.Fprintln(os.Stderr, "error: -replay takes its argument from the element; -args, -args-file and -arg-file don't apply")
 			os.Exit(2)
 		}
 		// ADR 0150 §1: a replayed route logs as fiig serve would.
@@ -194,6 +196,11 @@ func Main(name string, argv []string, factories runtime.FactoryRegistry) {
 		os.Exit(1)
 	}
 
+	filePaths, err := parseArgFiles(fileArgs, *argsFile)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(2)
+	}
 	argsText, err := argsSource(*argsJSON, *argsFile, os.Stdin)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -204,6 +211,14 @@ func Main(name string, argv []string, factories runtime.FactoryRegistry) {
 		fmt.Fprintln(os.Stderr, "error: -args:", err)
 		os.Exit(2)
 	}
+	paramNames := map[string]bool{}
+	for _, p := range params {
+		paramNames[p.Name] = true
+	}
+	if err := checkArgFiles(filePaths, paramNames, rawArgs); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(2)
+	}
 	imports := runprogram.BuildImports(files, packages)
 	entryImports := runprogram.UniversesOf(imports[name])
 	args := map[string]runtime.Value{}
@@ -212,6 +227,15 @@ func Main(name string, argv []string, factories runtime.FactoryRegistry) {
 		if !ok {
 			fmt.Fprintf(os.Stderr, "error: parameter %q has an unresolvable type\n", p.Name)
 			os.Exit(1)
+		}
+		if path, fromFile := filePaths[p.Name]; fromFile {
+			v, err := readArgFile(p.Name, path, pt, os.Stdin)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "error:", err)
+				os.Exit(2)
+			}
+			args[p.Name] = v
+			continue
 		}
 		raw, present := rawArgs[p.Name]
 		if !present {

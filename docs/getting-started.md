@@ -64,6 +64,10 @@ Arguments can also come from a file, `-args-file args.json`, or from stdin,
 `-args-file -`. Use one of these for a password or a token, so it isn't on
 the command line where `ps` and shell history can see it.
 
+A `bytes` or `string` parameter can take a file's raw contents instead,
+`-arg-file data=rows.bin`, so a binary input doesn't become base64 inside
+the JSON. It is repeatable, mixes with `-args`, and `-` reads stdin.
+
 ## 4. Serve it over HTTP
 
 ```

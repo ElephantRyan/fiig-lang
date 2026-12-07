@@ -38,6 +38,10 @@ so a program migrates once per release, and each is listed under
   splice a string header field of an enum, `ORDER BY ${sort.sql}`, since
   its values are constants; `fiig check -schema` prepares each text it can
   be (ADR 0158; Trace's admin sort and filter).
+- **`fiig run -arg-file name=path`** binds a `bytes` parameter to a file's
+  raw contents, or a `string` one to its UTF-8 text, instead of base64
+  inside `-args`. It is repeatable and merges with `-args`; a parameter
+  given by both is an error, and `-` reads stdin (fiig-bench G1).
 
 ### Fixed
 
