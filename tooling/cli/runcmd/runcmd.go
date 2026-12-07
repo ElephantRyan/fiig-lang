@@ -34,9 +34,13 @@
 // investigating, and an operator settles the element by other means.
 // -source names the route when the adapter reads more than one source.
 //
+// -engine walk runs every body on the tree walk instead of compiled code,
+// as fiig test's does (ADR 0154 §3), so a benchmark of a real program can
+// time both engines (fiig-bench G2).
+//
 // Usage:
 //
-//	run-cli [-json] [-args '{"id":"c1"}'] [-arg-file name=path]... [-caps caps.json] [-trace] [-workspace <dir>]... <root> <declName>
+//	run-cli [-json] [-args '{"id":"c1"}'] [-arg-file name=path]... [-caps caps.json] [-engine compiled|walk] [-trace] [-workspace <dir>]... <root> <declName>
 //	run-cli -replay <id> [-source <name>] [-json] [-caps caps.json] [-trace] [-workspace <dir>]... <root> <streamAdapter>
 package runcmd
 
@@ -82,11 +86,13 @@ func Main(name string, argv []string, factories runtime.FactoryRegistry) {
 	logFormat := fs.String("log-format", "", "with -replay, text or json for the lines the route's run logs, as fiig serve takes it (ADR 0150 §1); default $FIIG_LOG_FORMAT, else text")
 	logLevel := fs.String("log-level", "", "with -replay, debug, info, warn or error, as fiig serve takes it (ADR 0150 §3a); default $FIIG_LOG_LEVEL, else info")
 	replaySource := fs.String("source", "", "with -replay, the source of the route to replay, when the adapter reads more than one")
+	var engine runprogram.Engine
+	fs.Var(&engine, "engine", runprogram.EngineUsage)
 	var workspaces stringList
 	fs.Var(&workspaces, "workspace", "directory to search for root's package dependencies (compiler/loader); repeatable. Omitted, only the packages fiig ships are searched (ADR 0074)")
 	fs.Parse(argv)
 	if fs.NArg() != 2 {
-		fmt.Fprintln(os.Stderr, "usage: "+name+" [-json] [-args JSON | -args-file FILE] [-arg-file NAME=PATH]... [-caps FILE] [-env-file FILE] [-migrate apply|check] [-trace] [-workspace DIR]... <root> <declName>")
+		fmt.Fprintln(os.Stderr, "usage: "+name+" [-json] [-args JSON | -args-file FILE] [-arg-file NAME=PATH]... [-caps FILE] [-env-file FILE] [-migrate apply|check] [-engine compiled|walk] [-trace] [-workspace DIR]... <root> <declName>")
 		fmt.Fprintln(os.Stderr, "       "+name+" -replay ID [-source NAME] [-log-format text|json] [-log-level LEVEL] [-json] [-caps FILE] [-env-file FILE] [-migrate apply|check] [-trace] [-workspace DIR]... <root> <streamAdapter>")
 		os.Exit(2)
 	}
@@ -105,6 +111,10 @@ func Main(name string, argv []string, factories runtime.FactoryRegistry) {
 	if *replay != "" {
 		if *argsJSON != "{}" || *argsFile != "" || len(fileArgs) > 0 {
 			fmt.Fprintln(os.Stderr, "error: -replay takes its argument from the element; -args, -args-file and -arg-file don't apply")
+			os.Exit(2)
+		}
+		if engine.Walk() {
+			fmt.Fprintln(os.Stderr, "error: -engine walk runs a declaration, not a -replay")
 			os.Exit(2)
 		}
 		// ADR 0150 §1: a replayed route logs as fiig serve would.
@@ -265,6 +275,7 @@ func Main(name string, argv []string, factories runtime.FactoryRegistry) {
 	runprogram.RegisterDefaults(caps)
 
 	in := runtime.New(universe, caps)
+	engine.Use(in)
 	runprogram.UseConcurrency(in, root)
 	in.Imports = imports
 	in.Groups = runprogram.BuildGroups(files, packages)

@@ -42,6 +42,9 @@ so a program migrates once per release, and each is listed under
   raw contents, or a `string` one to its UTF-8 text, instead of base64
   inside `-args`. It is repeatable and merges with `-args`; a parameter
   given by both is an error, and `-` reads stdin (fiig-bench G1).
+- **`fiig run -engine compiled|walk`**, as `fiig test` has, so a program's
+  run can be timed on the tree walk as well as compiled code (ADR 0154 §3,
+  amended; fiig-bench G2).
 
 ### Fixed
 

@@ -1,6 +1,8 @@
 # ADR 0154: fiig Stays Fast
 
-Status: Accepted (2026-12-02, by the owner; open questions 1 to 3 still open)
+Status: Accepted (2026-12-02, by the owner; open questions 1 to 3 still open).
+Amended 2026-12-07 (alpha.4.3, fiig-bench G2): `fiig run` takes `-engine`
+too, so a benchmark of a real program can time both engines.
 Date: 2026-12-02
 Amends: ADR 0115 (a faster interpreter): finishes its §3, and takes its
 "compiling fiig to Go" alternative out of reserve.
@@ -167,7 +169,9 @@ the same suite. fiig follows the second shape:
   standard library, `test/scenarios`) under each engine and compares
   results, fault messages, fault stacks and trace spans. It runs in CI.
 - **Engines are chosen by a flag** (`-engine walk|compiled|native`) on
-  `fiig test`, so a difference can be reproduced from the command line.
+  `fiig test`, so a difference can be reproduced from the command line,
+  and on `fiig run` (amended, fiig-bench G2), so a benchmark of a real
+  program can time each engine.
 - **At most two engines at a time.** The tree walk retires as tier 4
   arrives (§1, tier 1 step 3). With one maintainer (enterprise audit
   §8.3), a third engine is a cost the project can't carry.

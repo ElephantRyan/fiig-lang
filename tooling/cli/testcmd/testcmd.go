@@ -90,14 +90,11 @@ func Main(name string, argv []string, factories runtime.FactoryRegistry) {
 	timeout := fs.Duration("timeout", 30*time.Second, "each test's deadline")
 	verbose := fs.Bool("v", false, "print every test, not only the failures")
 	jsonOut := fs.Bool("json", false, "print one JSON object per test")
-	engine := fs.String("engine", "compiled", "what runs each body: compiled, or walk for the tree walk compiled code is compared against (ADR 0154 §3)")
+	var engine runprogram.Engine
+	fs.Var(&engine, "engine", runprogram.EngineUsage)
 	var workspaces stringList
 	fs.Var(&workspaces, "workspace", "directory to search for the package's dependencies; repeatable")
 	fs.Parse(argv)
-	if *engine != "compiled" && *engine != "walk" {
-		fmt.Fprintf(os.Stderr, "-engine is compiled or walk, not %q\n", *engine)
-		os.Exit(2)
-	}
 	if fs.NArg() > 1 {
 		fmt.Fprintln(os.Stderr, "usage: "+name+" [-run pattern] [-caps FILE] [-env-file FILE] [-timeout 30s] [-v] [-json] [-engine compiled|walk] [-workspace DIR]... [dir]")
 		os.Exit(2)
@@ -106,7 +103,7 @@ func Main(name string, argv []string, factories runtime.FactoryRegistry) {
 	if fs.NArg() == 1 {
 		root = fs.Arg(0)
 	}
-	os.Exit(run(root, *pattern, *capsPath, *envFile, *timeout, *verbose, *jsonOut, *engine == "walk", workspaces, factories))
+	os.Exit(run(root, *pattern, *capsPath, *envFile, *timeout, *verbose, *jsonOut, engine.Walk(), workspaces, factories))
 }
 
 // Run is `fiig test -workspace ... root` with every other flag left at its
