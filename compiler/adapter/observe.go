@@ -114,6 +114,10 @@ func (o Observer) Wrap(next http.Handler) http.Handler {
 		if failed {
 			level = logging.Error
 		}
+		if !log.Enabled(level) {
+			// A line the level drops costs nothing to build (fiig-bench G6).
+			return
+		}
 		fields := append(append([]logging.Field(nil), ids...),
 			logging.F("http.request.method", r.Method), logging.F("url.path", r.URL.Path), logging.F("http.route", rec.route),
 			logging.F("adapter", rec.adapter), logging.F("http.response.status_code", sw.status), logging.F("durationMs", elapsed.Milliseconds()))

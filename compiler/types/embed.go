@@ -27,7 +27,7 @@ type EmbedError struct {
 func flattenModels(u *Universe) {
 	for _, d := range u.Decls {
 		if m, ok := d.(*syntax.ModelDecl); ok {
-			m.Flat = buildFlat(m, u, []*syntax.ModelDecl{m}, nil)
+			m.SetFlat(buildFlat(m, u, []*syntax.ModelDecl{m}, nil))
 		}
 	}
 }

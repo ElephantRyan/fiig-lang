@@ -56,6 +56,11 @@ so a program migrates once per release, and each is listed under
 
 ### Fixed
 
+- **`fiig serve` allocates less per request**: a model's flattened fields
+  are built once, not on every JSON decode, and a request's log line is
+  not built when the log level drops it. In fiig-bench's HTTP scenario
+  that is 7% more requests a second, 22% more with `FIIG_LOG_LEVEL=warn`
+  (fiig-bench G6, in part).
 - **A bare name that a folder package declares says its qualified one**:
   `fiig serve . scoringApi` and `fiig run . rate` now end with `name it
   scoring.scoringApi` (ADR 0105), and getting-started's adapter comment

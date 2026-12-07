@@ -137,14 +137,29 @@ type ModelDecl struct {
 	Name   string
 	Fields []Field
 	// Flat is the flattened field set (own plus promoted, ADR 0045),
-	// populated by types.BuildUniverse; nil until then. Use AllFields.
+	// populated by types.BuildUniverse through SetFlat; nil until then.
+	// Use AllFields.
 	Flat []FlatField
+	// all is Flat as AllFields returns it, built once by SetFlat: a JSON
+	// decode reads it on every request (fiig-bench G6).
+	all []Field
+}
+
+// SetFlat records m's flattened field set, and the []Field AllFields
+// returns for it.
+func (m *ModelDecl) SetFlat(flat []FlatField) {
+	all := make([]Field, len(flat))
+	for i, f := range flat {
+		all[i] = Field{Span: f.Span, Name: f.Name, Type: f.Type, JSON: f.JSON, Base64URL: f.Base64URL}
+	}
+	m.Flat, m.all = flat, all
 }
 
 // AllFields is every field a value of this model has, flattened through
 // any embedded models: this is what field access, copy, JSON, and the
 // registry see. Fields, by contrast, is the declaration as written, with
-// embedded models still unexpanded — what construction takes.
+// embedded models still unexpanded — what construction takes. The slice
+// is shared: callers read it and never write to it.
 func (m *ModelDecl) AllFields() []Field {
 	if m.Flat == nil {
 		var own []Field
@@ -155,11 +170,7 @@ func (m *ModelDecl) AllFields() []Field {
 		}
 		return own
 	}
-	out := make([]Field, len(m.Flat))
-	for i, f := range m.Flat {
-		out[i] = Field{Span: f.Span, Name: f.Name, Type: f.Type, JSON: f.JSON, Base64URL: f.Base64URL}
-	}
-	return out
+	return m.all
 }
 
 type EnumVariant struct {
