@@ -558,6 +558,8 @@ condition, and a two-leaf binding into one closure) measured no
 different and were not kept. Closing the rest is the native tier (tier
 4), or a register-style frame typed from the checker's types; either is
 its own ADR. Open question 3, when tier 4 starts, is still the owner's.
+ADR 0161 (Proposed, 2026-12-07) proposes the second: lanes from the
+checker's types, and closures over a typed frame.
 
 Not built: tier 3's list forms as single Go loops (their bodies already
 run compiled, so little is left), vector kernels (with the numerics

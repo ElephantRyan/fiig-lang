@@ -1,0 +1,203 @@
+# ADR 0161: Typed Frames
+
+Status: Proposed
+Date: 2026-12-07
+Amends: ADR 0154 §1, tier 2 (how a frame holds numbers, and where their
+types come from).
+Related: ADR 0115 §3 (closures, unboxed ints), ADR 0154 (tiers, gates,
+§3's two engines, §5 Cost), ADR 0059 §4 (a loop checks for cancellation
+every iteration), ADR 0063 (overflow faults), ADR 0048 (float faults),
+ADR 0088 §4 (a transaction rerun restores locals), fiig-bench PLAN steps
+2 and 3a.
+
+## Context
+
+ADR 0154's tier 2 target is a `while` iteration in 10 ns. Tiers 1 and 2
+reached 27 ns (28 ns on 2026-12-07, Ryzen 9 7950X) and stopped. Its
+results say why: the time is in a Go call per node and in reading slots
+through dependent loads, and two attempts to cut calls by fusing nodes
+measured no gain.
+
+Today's compiled engine learns a number's type at run time. Every closure
+takes `(in *Interp, ctx context.Context, env *Env)` and returns
+`(Value, bool, *Fault)`, or for arithmetic `(int64, Value, bool, *Fault)`
+with a nil `Value` meaning "an int" and `floatMark` meaning "a float".
+Every slot is a 48-byte `binding` (a name, a `Value`, an int64 and three
+flags), and every read of a local checks which of the three it holds.
+None of that is needed: the checker already knows each local is an `int`,
+and as of fiig-bench step 3a it records every expression's type
+(`checker.Index.Exprs`).
+
+A spike (`spikes/go/typedframes`) times the same loop, with its overflow
+and division faults kept, in the shapes this ADR could take:
+
+| Shape | ns an iteration |
+|---|---|
+| Today's engine (`compiler/runtime` `BenchmarkWhile`) | 28.2 |
+| Typed closures, today's three arguments, today's cancellation check | 15.7 |
+| Typed closures over a frame alone, no cancellation check | 12.6 |
+| The same with a two-leaf add fused into its assignment | 11.6 |
+| Typed closures over a frame carrying the Interp and a stop flag, checked every iteration | 9.8 |
+| Go | 0.5 |
+
+Two findings. Typing the closures halves the time, and fusing nodes
+gains about 1 ns, which matches ADR 0154's two failed attempts. And
+today's cancellation check, a `select` on `ctx.Done()`, costs about 3 ns
+an iteration once a context has a deadline, as every request's does. An
+atomic flag set by `context.AfterFunc` costs a fraction of that and
+still checks every iteration.
+
+## Decision (proposed)
+
+### 1. The checker gives each expression and each local a lane
+
+A **lane** is how the runtime holds a value: `int`, `float`, `bool`, or
+`value` (anything else, a `Value`). The checker computes each value
+expression's lane from its type (3a), and each local's lane from its
+declared or inferred type, keyed by the node that binds it: a binding,
+a parameter, a `for` variable, a pattern's name. A local whose type is a
+union (`int | None`) is a `value`.
+
+The lanes are left on the `*syntax.File` the check annotated, as the
+checker already leaves a constant's value and a query's row type on the
+tree for the runtime (ADR 0048 §2.4, ADR 0082 §5). `syntax` can't import
+`types`, so what crosses is the lane, a small enum `syntax` owns; full
+types stay in the checker's index for tier 4. Every path that runs a
+program (`fiig run`, `test`, `serve`, a module's load) checks it first,
+so every run has lanes. `CheckDirFiles` records them as `CheckSources`
+does.
+
+A tree the checker never saw (a runtime unit test builds some) has no
+lanes. Each of its nodes compiles as a `value`, which is slower but means
+the same. There is no third engine.
+
+### 2. A frame has a lane array
+
+A call's frame gets `nums []int64`, beside today's `slots []binding`. A
+local in the `int`, `float` or `bool` lane lives only in `nums`: an int
+as itself, a float by its bits, a bool as 0 or 1. A `value` local lives
+in `slots`. The resolver gives each local an index in its lane's array,
+reusing a closed scope's indices as it does today.
+
+The tree walk, which a few nodes still fall back to (ADR 0154, tier 1
+step 2's last part), finds a lane local by name through the scope's
+names, which now record each name's lane, and boxes it when it reads it.
+`concurrent` bodies copy `nums` as they copy `slots`, and a transaction
+rerun restores both.
+
+### 3. Typed closures take only the frame
+
+An expression in a number lane compiles to `func(f *Frame) (int64,
+*Fault)`, and a condition to `func(f *Frame) (bool, *Fault)`. The frame
+carries the `*Interp`, the context and the stop flag (§4), so a closure
+gets one argument and returns two words.
+
+- **Locals, constants, arithmetic, bit operations, comparisons, unary
+  minus, `!`, `&&` and `||`** compile typed.
+- **Anything else in a number lane** (a call, a field read, `x ?? 0`) is
+  compiled as today and unboxed at the edge, once.
+- **`?` inside a number expression** returns early through a sentinel
+  fault that carries the value. That path is rare, and keeps the common
+  path at two return words.
+- **Faults keep their messages.** Overflow (ADR 0063), division by zero
+  and float faults (ADR 0048) go to the same message-building code
+  today's `intBinary` uses, on the slow path only.
+
+A statement whose value is a number lane writes `nums[i]` directly. A
+value leaves a lane, boxed, only where something takes a `Value`: a call
+to a declaration whose parameter is a `value`, a list, a record field,
+a string interpolation.
+
+### 4. Cancellation is a flag, still checked every iteration
+
+ADR 0059 §4 has every `while` iteration, and `for` every element, check
+for cancellation. That stays. What changes is the check: a top-level
+call registers `context.AfterFunc(ctx, stop)` once, which sets an atomic
+flag the call's frames share. A loop reads the flag, one atomic load,
+instead of a `select`. A call into another declaration, and `concurrent`
+bodies, share the caller's flag. A context with no deadline and no
+cancel registers nothing.
+
+### 5. Calls pass lanes
+
+A call to a compiled declaration passes an argument in a number lane
+straight into the callee's `nums`, and a number result comes back
+unboxed. `calls` (ADR 0154 §4) is two calls an iteration; today each
+boxes its arguments and its result.
+
+### 6. Built in steps, each gated
+
+1. **The checker records lanes** on the file, and `FIIG_STRICT_LANES=1`
+   panics when a checked program's compiled node has none, as
+   `FIIG_STRICT_SLOTS` does for slots.
+2. **The frame's `nums`, typed closures and the stop flag**, for
+   expressions and statements in a body.
+3. **Calls pass lanes** (§5).
+4. **Today's run-time lane detection goes**: `binding`'s `isInt` and
+   `isFloat`, `floatMark` and `intLeaf`'s checks, once nothing compiled
+   from a checked tree needs them.
+
+Each step lands only if every ADR 0154 workload is no slower and
+allocates no more, and its numbers go in this ADR's results, as ADR
+0154's tiers did.
+
+## Cost
+
+(ADR 0154 §5)
+
+- **Per call:** the frame gains a `nums` array, one allocation shared
+  with the frame's own (ADR 0154 tier 1's size classes), 8 bytes a lane
+  local. A number local no longer takes a 48-byte `binding`, so most
+  frames shrink.
+- **Per top-level call:** one `context.AfterFunc` registration when the
+  context can be cancelled, released when the call returns. A request is
+  one top-level call.
+- **Per iteration:** one atomic load, replacing a `select`.
+- **Per element, per operation:** nothing added. An operation on lanes
+  boxes nothing.
+- **Compile time:** one lane lookup per node, once per declaration
+  compiled. The checker's map of lanes is per file.
+- **§2:** nothing here needs a local's name at run time; it needs less of
+  it than today.
+
+## Consequences
+
+- `while` should reach ADR 0154's tier 2 target of 10 ns, from 28. The
+  spike's 9.8 ns is an upper bound on what step 2 can gain alone.
+- Arithmetic-heavy code (`murmur2`, `floats`, the drivers' framing) gains
+  most. Code that is mostly strings, lists and records gains only from
+  §4 and §5.
+- The compiled engine needs the checker's output. A tree run without a
+  check still runs, but runs as values throughout.
+- Tier 4 reads the same lanes, and the full types beside them.
+- `binding` sheds its number fields in step 4, which simplifies the
+  hottest code in the runtime.
+
+## Alternatives considered
+
+- **Fusing nodes into superinstructions** (a two-leaf add written into its
+  assignment, a comparison into its loop). It gains about 1 ns in the
+  spike and nothing measurable in ADR 0154's two attempts. It may be worth
+  a later step on top of typed closures, not instead of them.
+- **A register bytecode VM** (Lua 5's design). It could reach similar
+  speed, but needs an instruction set, an encoder and a dispatch loop
+  that ADR 0115 and ADR 0154 chose closures to avoid, and Go has no
+  computed goto to make its dispatch cheap.
+- **Checking cancellation every N iterations.** It is cheaper still, but
+  breaks ADR 0059 §4's promise, and the atomic flag costs about as much.
+- **Keeping run-time lane detection.** That is today: no checker
+  dependency, but every read asks what it holds, and that is the 28 ns.
+- **Waiting for tier 4.** Native code makes this moot for a release
+  build, but `fiig run`, `test` and `serve` stay on the interpreter (ADR
+  0154 §1, tier 4: release mode only), so the interpreter's speed still
+  matters.
+
+## Open questions
+
+1. **The targets.** The spike suggests 10 ns for `while` is reachable.
+   Should tier 2 also set targets for `calls` (§5) and `murmur2`, which
+   this ADR changes most?
+2. **Unchecked trees.** Should the runtime refuse a tree with no lanes,
+   rather than run it as values, once every test builds its trees
+   through the checker? Refusing removes a path; keeping it keeps
+   runtime tests small.
