@@ -57,7 +57,7 @@ so a program migrates once per release, and each is listed under
 ### Fixed
 
 - **`fiig serve`'s p99 latency is half what it was**: it runs Go's
-  garbage collector at `GOGC=400` unless `GOGC` or `GOMEMLIMIT` is set
+  garbage collector at `GOGC=1600` unless `GOGC` or `GOMEMLIMIT` is set
   (ADR 0154, amended), and writes log lines in batches every 50 ms, with
   an error or a fault written at once (ADR 0150, amended). In fiig-bench's
   HTTP scenario: 28k to 43k requests a second, and a p99 of 13.4 ms to
@@ -111,6 +111,11 @@ so a program migrates once per release, and each is listed under
   time they did (about 152 µs to 51 µs) with 78% fewer allocations. Every
   value and every error is what it was: anything the new decoder doesn't
   handle is read the old way.
+- **`fiig serve` collects garbage at `GOGC=1600`**, up from 400 (ADR 0154,
+  amended again). With the faster decoder, collections were still a third
+  of the p99: in fiig-bench's HTTP scenario it goes from 5.3 ms to 3.9 ms,
+  with 7% more requests a second, for a heap of about 50 MB where it was
+  15. `GOGC` or `GOMEMLIMIT` set by the operator still decides.
 
 ## v0.1.0-alpha.4.2.1 (2026-12-03)
 

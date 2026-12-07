@@ -7,7 +7,12 @@ too, so a benchmark of a real program can time both engines. Amended
 target to 400 unless `GOGC` or `GOMEMLIMIT` is set. At Go's 100 a
 server's few-MB live heap was collected ~290 times a second, and the
 requests a collection caught made a p99 12x the p50; at 400 it is 6x, as
-Go's own servers measure, with 54% more requests a second.
+Go's own servers measure, with 54% more requests a second. Amended
+2026-12-07 (fiig-bench PLAN step 1, the owner's choice): the target is
+1600. After the tier 3 JSON decoder, collections were still a third of
+the p99: 5.3 ms at 400, 3.9 ms at 1600, 3.6 ms with the collector off,
+and 7% more requests a second. The heap of the bench's server grows to
+about 50 MB between collections, from 15.
 Date: 2026-12-02
 Amends: ADR 0115 (a faster interpreter): finishes its §3, and takes its
 "compiling fiig to Go" alternative out of reserve.

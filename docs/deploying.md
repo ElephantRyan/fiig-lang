@@ -735,10 +735,11 @@ At the defaults, request bodies hold at most 512 MiB and password hashes
 container's memory, and put per-client rate limits in the proxy in
 front.
 
-`fiig serve` runs Go's garbage collector at `GOGC=400`: the heap may grow
-to five times what is live before a collection. A server's live heap is a
-few MB, so this costs a few MB, and it halves the p99 latency that Go's
-default of 100 gives. Set `GOGC` or `GOMEMLIMIT` yourself and fiig leaves
+`fiig serve` runs Go's garbage collector at `GOGC=1600`: the heap may
+grow to seventeen times what is live before a collection. A server's live
+heap is a few MB, so this costs tens of MB, and it takes the p99 latency
+to under a third of what Go's default of 100 gives. A server that keeps
+much more live, a large cache say, grows its heap in proportion. Set `GOGC` or `GOMEMLIMIT` yourself and fiig leaves
 both to Go; `GOMEMLIMIT` is the one to set when a container's memory is
 tight.
 

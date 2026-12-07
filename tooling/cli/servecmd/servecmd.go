@@ -255,12 +255,13 @@ func Main(name string, args []string, factories runtime.FactoryRegistry) {
 }
 
 // ServeGCPercent is fiig serve's GC target (ADR 0154, amended;
-// fiig-bench G6): the heap may grow to five times what is live before a
-// collection. A server's live heap is small, a few MB, and every request
+// fiig-bench G6): the heap may grow to seventeen times what is live before
+// a collection. A server's live heap is small, a few MB, and every request
 // allocates, so Go's default of 100 collects hundreds of times a second,
-// and the requests a collection catches make the tail. 400 cost a few
-// more MB and took the bench's p99 from 12.6 ms to 7.75 ms.
-const ServeGCPercent = 400
+// and the requests a collection catches make the tail. 400 took the
+// bench's p99 from 12.6 ms to 7.75 ms; 1600 took it from 5.3 ms to 3.9 ms,
+// for a heap of about 50 MB where 400's was 15.
+const ServeGCPercent = 1600
 
 // gcTarget reports whether fiig serve sets ServeGCPercent: only when the
 // operator set neither GOGC nor GOMEMLIMIT, which the Go runtime reads
