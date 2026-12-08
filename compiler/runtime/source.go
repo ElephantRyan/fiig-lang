@@ -161,11 +161,11 @@ func (p *SourceProvider) subscription(s Subscription) Value {
 	if s.Latest {
 		start = "Latest"
 	}
-	return Record{TypeName: "Subscription", Decl: p.sub, Fields: map[string]Value{
+	return NewRecord("Subscription", p.sub, map[string]Value{
 		"source": Str(s.Source), "group": Str(s.Group), "consumer": Str(s.Consumer), "waitMillis": Int(s.WaitMillis),
 		"start":        EnumValue{TypeName: "StartAt", Variant: start, Decl: p.startAt},
 		"handleMillis": Int(s.HandleMillis),
-	}}
+	})
 }
 
 // gateway calls one of the source's gateways as its own top-level call:
@@ -241,16 +241,16 @@ func (p *SourceProvider) Fetch(ctx context.Context, s Subscription, id string) (
 // readDelivery reads one fiig.stream.Delivery a gateway returned.
 func (p *SourceProvider) readDelivery(op string, e Value) (Delivery, *Fault) {
 	rec, ok := e.(Record)
-	id, okID := rec.Fields["id"].(Str)
-	payload, okPayload := rec.Fields["payload"].(Bytes)
-	attempt, okAttempt := rec.Fields["attempt"].(Int)
-	order, okOrder := rec.Fields["order"].(Str)
-	headers, okHeaders := rec.Fields["headers"].(List)
+	id, okID := rec.Get("id").(Str)
+	payload, okPayload := rec.Get("payload").(Bytes)
+	attempt, okAttempt := rec.Get("attempt").(Int)
+	order, okOrder := rec.Get("order").(Str)
+	headers, okHeaders := rec.Get("headers").(List)
 	if !ok || !okID || !okPayload || !okAttempt || !okOrder || !okHeaders {
 		return Delivery{}, Faultf("StreamSource: %s's %s returned %s, not a Delivery", p.path, op, e)
 	}
 	d := Delivery{ID: string(id), Payload: payload.B, Attempt: int(attempt), Order: string(order), value: rec}
-	switch key := rec.Fields["key"].(type) {
+	switch key := rec.Get("key").(type) {
 	case Bytes:
 		d.Key, d.HasKey = key.B, true
 	case None:
@@ -259,8 +259,8 @@ func (p *SourceProvider) readDelivery(op string, e Value) (Delivery, *Fault) {
 	}
 	for _, h := range headers.Elems {
 		hr, ok := h.(Record)
-		name, okName := hr.Fields["name"].(Str)
-		value, okValue := hr.Fields["value"].(Bytes)
+		name, okName := hr.Get("name").(Str)
+		value, okValue := hr.Get("value").(Bytes)
 		if !ok || !okName || !okValue {
 			return Delivery{}, Faultf("StreamSource: %s's %s returned a header %s, not a StreamHeader", p.path, op, h)
 		}

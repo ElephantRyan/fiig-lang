@@ -482,11 +482,11 @@ func TestPostgresConnectsWithScramAndReadsTypedRows(t *testing.T) {
 		t.Fatal(f)
 	}
 	rec := v.(runtime.Record)
-	if rec.TypeName != "Pet" || rec.Fields["weight"].(runtime.Decimal).String() != "12.50" {
+	if rec.TypeName() != "Pet" || rec.Get("weight").(runtime.Decimal).String() != "12.50" {
 		t.Fatalf("findPet = %v, want Pet with weight 12.50", v)
 	}
-	if _, isNone := rec.Fields["born"].(runtime.None); !isNone {
-		t.Errorf("born = %v, want None from NULL", rec.Fields["born"])
+	if _, isNone := rec.Get("born").(runtime.None); !isNone {
+		t.Errorf("born = %v, want None from NULL", rec.Get("born"))
 	}
 	if v, _ := in.Call(context.Background(), "findPet", map[string]runtime.Value{"name": runtime.Str("Tom")}); v != runtime.Value(runtime.None{}) {
 		t.Errorf("findPet(Tom) = %v, want None", v)

@@ -155,7 +155,7 @@ func (in *Interp) buildModelDecoder(decl *syntax.ModelDecl, models map[*syntax.M
 	if d, ok := models[decl]; ok {
 		return d
 	}
-	d := &modelDec{decl: decl, byName: map[string]int{}}
+	d := &modelDec{decl: decl, shape: ShapeOf(decl), byName: map[string]int{}}
 	models[decl] = d
 	all := decl.AllFields()
 	d.fast = len(all) <= 64 // seen is a uint64
@@ -317,6 +317,7 @@ func (d listDec) decode(r *jsonReader, depth int) (Value, bool) {
 // than seen can count.
 type modelDec struct {
 	decl   *syntax.ModelDecl
+	shape  *Shape
 	fields []modelField
 	byName map[string]int // a field's JSON name, to its index in fields
 	fast   bool
@@ -333,7 +334,7 @@ func (d *modelDec) decode(r *jsonReader, depth int) (Value, bool) {
 		return nil, false
 	}
 	r.at++
-	fields := make(map[string]Value, len(d.fields))
+	vals := make([]Value, len(d.fields))
 	var seen uint64
 	var unknown []string // members the model doesn't have, for the duplicate check
 	r.space()
@@ -361,7 +362,7 @@ func (d *modelDec) decode(r *jsonReader, depth int) (Value, bool) {
 				if !ok {
 					return nil, false
 				}
-				fields[d.fields[i].name] = v
+				vals[i] = v
 			} else {
 				n := string(name)
 				for _, u := range unknown {
@@ -391,10 +392,10 @@ func (d *modelDec) decode(r *jsonReader, depth int) (Value, bool) {
 			if !f.optional {
 				return nil, false // decodeJSON names the missing field
 			}
-			fields[f.name] = None{}
+			vals[i] = None{}
 		}
 	}
-	return Record{TypeName: d.decl.Name, Fields: fields, Decl: d.decl}, true
+	return RecordOf(d.shape, vals), true
 }
 
 // plainName reads a member name with no escapes in it, returning its bytes

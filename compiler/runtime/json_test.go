@@ -29,11 +29,11 @@ func TestDecodeJSONModelAndValueWrapper(t *testing.T) {
 		t.Fatalf("DecodeJSON: %v", err)
 	}
 	rec, ok := v.(Record)
-	if !ok || rec.TypeName != "Customer" {
+	if !ok || rec.TypeName() != "Customer" {
 		t.Fatalf("got %#v, want Customer Record", v)
 	}
-	if rec.Fields["id"] != Str("c1") {
-		t.Fatalf("id field = %#v, want \"c1\"", rec.Fields["id"])
+	if rec.Get("id") != Str("c1") {
+		t.Fatalf("id field = %#v, want \"c1\"", rec.Get("id"))
 	}
 }
 
@@ -67,7 +67,7 @@ func TestDecodeJSONListOfPrimitives(t *testing.T) {
 func TestEncodeJSONRoundTripsTaggedShapes(t *testing.T) {
 	// A one-field model whose field happens to be named "value" encodes like
 	// any other model — ADR 0055 removed the value-wrapper special case.
-	rec := Record{TypeName: "Box", Fields: map[string]Value{"value": Str("c1")}}
+	rec := NewRecord("Box", nil, map[string]Value{"value": Str("c1")})
 	got := EncodeJSON(rec)
 	m, ok := got.(map[string]any)
 	if !ok || m["$type"] != "Box" {
@@ -99,14 +99,14 @@ func TestDecodeUntypedJSON(t *testing.T) {
 	if !ok {
 		t.Fatalf("got %T, want Record", v)
 	}
-	if rec.Fields["id"] != Str("c1") || rec.Fields["count"] != Int(3) || rec.Fields["ok"] != Bool(true) {
+	if rec.Get("id") != Str("c1") || rec.Get("count") != Int(3) || rec.Get("ok") != Bool(true) {
 		t.Fatalf("got %s", rec)
 	}
-	if _, isNone := rec.Fields["missing"].(None); !isNone {
-		t.Fatalf("missing field = %#v, want None", rec.Fields["missing"])
+	if _, isNone := rec.Get("missing").(None); !isNone {
+		t.Fatalf("missing field = %#v, want None", rec.Get("missing"))
 	}
-	tags, ok := rec.Fields["tags"].(List)
+	tags, ok := rec.Get("tags").(List)
 	if !ok || len(tags.Elems) != 2 {
-		t.Fatalf("tags = %#v, want a 2-element List", rec.Fields["tags"])
+		t.Fatalf("tags = %#v, want a 2-element List", rec.Get("tags"))
 	}
 }

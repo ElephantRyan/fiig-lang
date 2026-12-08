@@ -30,7 +30,7 @@ func TestListForms(t *testing.T) {
 	checkClean(t, model, rule)
 	in := newTestInterp(universeFromSource(t, model, rule), nil)
 	rating := func(item string, score int64, rec bool, at int64) Value {
-		return Record{TypeName: "Rating", Fields: map[string]Value{"itemId": Str(item), "score": Int(score), "recommended": Bool(rec), "updatedAt": Int(at)}}
+		return NewRecord("Rating", nil, map[string]Value{"itemId": Str(item), "score": Int(score), "recommended": Bool(rec), "updatedAt": Int(at)})
 	}
 	ratings := List{Elems: []Value{rating("b", 4, true, 10), rating("a", 5, true, 30), rating("b", 2, true, 20), rating("c", 4, false, 5), rating("a", 4, true, 1)}}
 	got, fault := in.Call(context.Background(), "summary", map[string]Value{"ratings": ratings})

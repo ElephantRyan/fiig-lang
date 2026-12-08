@@ -37,7 +37,7 @@ func TestFormulaRunsAndReachesItsSiblings(t *testing.T) {
 		"use geo.vector;\n\nrule cube(n: int) -> int {\n    return vector.power(n, 3);\n}",
 	)
 	in := newTestInterp(u, nil)
-	v := Record{TypeName: "Vector", Fields: map[string]Value{"x": Int(3), "y": Int(4)}}
+	v := NewRecord("Vector", nil, map[string]Value{"x": Int(3), "y": Int(4)})
 	if got, fault := in.Call(context.Background(), "lengthOf", map[string]Value{"v": v}); fault != nil || got != Int(25) {
 		t.Fatalf("lengthOf = %v, %v; want 25", got, fault)
 	}
@@ -74,7 +74,7 @@ func TestFormulaAcrossPackages(t *testing.T) {
 	in.Imports = map[string]map[string]*types.Package{"diag": checker.ResolveFileImports(app, packages)}
 	in.Groups = map[string]map[string]*types.GroupRef{"diag": checker.ResolveFileGroups(app, packages)}
 
-	v := Record{TypeName: "Vector", Fields: map[string]Value{"x": Int(1), "y": Int(2)}}
+	v := NewRecord("Vector", nil, map[string]Value{"x": Int(1), "y": Int(2)})
 	if got, fault := in.Call(context.Background(), "diag", map[string]Value{"v": v}); fault != nil || got != Int(5) {
 		t.Fatalf("diag = %v, %v; want 5", got, fault)
 	}

@@ -98,7 +98,7 @@ func (r *relayRig) call(t *testing.T, name string, args map[string]runtime.Value
 }
 
 func note(id, text string) runtime.Value {
-	return runtime.Record{TypeName: "Note", Fields: map[string]runtime.Value{"id": runtime.Str(id), "text": runtime.Str(text)}}
+	return runtime.NewRecord("Note", nil, map[string]runtime.Value{"id": runtime.Str(id), "text": runtime.Str(text)})
 }
 
 func notes(ns ...runtime.Value) map[string]runtime.Value {
@@ -111,7 +111,7 @@ func TestDriverInFiigReusesOnePooledConnection(t *testing.T) {
 		t.Fatalf("addNotes = %v", got)
 	}
 	got := r.call(t, "readNote", map[string]runtime.Value{"id": runtime.Str("a")})
-	if rec, ok := got.(runtime.Record); !ok || rec.TypeName != "Note" || rec.Fields["text"] != runtime.Str("first") {
+	if rec, ok := got.(runtime.Record); !ok || rec.TypeName() != "Note" || rec.Get("text") != runtime.Str("first") {
 		t.Fatalf("readNote = %#v, want a typed Note", got)
 	}
 	if got := r.call(t, "readNotes", nil).(runtime.List); len(got.Elems) != 2 {

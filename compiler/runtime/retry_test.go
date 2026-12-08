@@ -21,9 +21,9 @@ func TestReadCustomerWithRetrySucceedsAfterFailures(t *testing.T) {
 			if calls < 3 {
 				return None{}, nil // getCustomer turns this into Err(NotFound)
 			}
-			return Record{Fields: map[string]Value{
+			return NewRecord("", nil, map[string]Value{
 				"id": Str("c1"), "name": Str("Ada"), "email": Str("ada@example.com"),
-			}}, nil
+			}), nil
 		},
 	})
 	in := NewDeterministic(u, caps, 1)

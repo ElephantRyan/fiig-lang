@@ -90,7 +90,7 @@ func TestListEqualityComparesContents(t *testing.T) {
 	}
 
 	nested := func(n int64) Value {
-		return Record{TypeName: "Order", Fields: map[string]Value{"lines": ints(1, n)}}
+		return NewRecord("Order", nil, map[string]Value{"lines": ints(1, n)})
 	}
 	if !Equal(nested(2), nested(2)) || Equal(nested(2), nested(3)) {
 		t.Fatal("a list inside a model must compare by contents")

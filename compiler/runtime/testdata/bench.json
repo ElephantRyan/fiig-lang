@@ -5,9 +5,9 @@
   "enums": 200007,
   "floats": 6,
   "forms": 11726,
-  "json": 729,
+  "json": 628,
   "murmur2": 99096,
   "parse": 110002,
-  "records": 50005,
+  "records": 20005,
   "while": 5
 }

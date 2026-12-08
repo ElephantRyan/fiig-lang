@@ -155,6 +155,9 @@ type declSite struct {
 	name     string
 	args     []carg
 	fallback cexpr
+	// shape is the last model this site constructed's shape (ADR 0162),
+	// so it needn't look it up each time.
+	shape atomic.Pointer[Shape]
 }
 
 // A carg is a call's argument: typed when its lane is a number's (num),
@@ -217,8 +220,13 @@ func (s *declSite) call(in *Interp, ctx context.Context, env *Env) (v Value, n i
 		v, earlyReturn, fault = s.fallback(in, ctx, env)
 		return v, 0, earlyReturn, fault
 	}
-	if constructible(decl) {
-		v, earlyReturn, fault = constructDeclWith(decl, s.name, s.e.Args, func(i int) (Value, bool, *Fault) { return s.args[i].value(in, ctx, env) })
+	if m, isModel := decl.(*syntax.ModelDecl); isModel {
+		shape := s.shape.Load()
+		if shape == nil || shape.Decl != m {
+			shape = ShapeOf(m)
+			s.shape.Store(shape)
+		}
+		v, earlyReturn, fault = constructModel(m, shape, s.e.Args, func(i int) (Value, bool, *Fault) { return s.args[i].value(in, ctx, env) })
 		return v, 0, earlyReturn, fault
 	}
 	if _, isEnum := decl.(*syntax.EnumDecl); isEnum {

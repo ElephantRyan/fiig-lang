@@ -27,15 +27,15 @@ type cookie struct {
 // readHttpResponse reads the prelude HttpResponse record an expression arm
 // produced (ADR 0069 §3) into a Response.
 func readHttpResponse(rec runtime.Record) (Response, *runtime.Fault) {
-	status, ok := rec.Fields["status"].(runtime.Int)
+	status, ok := rec.Get("status").(runtime.Int)
 	if !ok {
 		return Response{}, runtime.Faultf("response-mapping expression's record has no int \"status\" field")
 	}
-	resp := Response{Status: int(status), Body: rec.Fields["body"]}
+	resp := Response{Status: int(status), Body: rec.Get("body")}
 	if resp.Body == nil {
 		resp.Body = runtime.None{}
 	}
-	if m, ok := rec.Fields["headers"].(runtime.Map); ok {
+	if m, ok := rec.Get("headers").(runtime.Map); ok {
 		var fault *runtime.Fault
 		m.Each(func(k, v runtime.Value) bool {
 			name, ok1 := k.(runtime.Str)
@@ -51,7 +51,7 @@ func readHttpResponse(rec runtime.Record) (Response, *runtime.Fault) {
 			return Response{}, fault
 		}
 	}
-	if l, ok := rec.Fields["cookies"].(runtime.List); ok {
+	if l, ok := rec.Get("cookies").(runtime.List); ok {
 		for _, e := range l.Elems {
 			c, ok := e.(runtime.Record)
 			if !ok {
@@ -65,13 +65,13 @@ func readHttpResponse(rec runtime.Record) (Response, *runtime.Fault) {
 
 func readCookie(rec runtime.Record) cookie {
 	str := func(field, def string) string {
-		if s, ok := rec.Fields[field].(runtime.Str); ok {
+		if s, ok := rec.Get(field).(runtime.Str); ok {
 			return string(s)
 		}
 		return def
 	}
 	flag := func(field string) bool {
-		b, ok := rec.Fields[field].(runtime.Bool)
+		b, ok := rec.Get(field).(runtime.Bool)
 		return ok && bool(b)
 	}
 	c := cookie{
@@ -83,11 +83,11 @@ func readCookie(rec runtime.Record) cookie {
 		httpOnly: !flag("readableByScripts"),
 		secure:   !flag("sentOverPlainHttp"),
 	}
-	if n, ok := rec.Fields["maxAge"].(runtime.Int); ok {
+	if n, ok := rec.Get("maxAge").(runtime.Int); ok {
 		age := int64(n)
 		c.maxAge = &age
 	}
-	if e, ok := rec.Fields["sameSite"].(runtime.EnumValue); ok {
+	if e, ok := rec.Get("sameSite").(runtime.EnumValue); ok {
 		c.sameSite = e.Variant
 		if e.Variant == "AnySite" {
 			// The attribute's real value, which fiig can't use as a

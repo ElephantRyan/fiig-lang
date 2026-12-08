@@ -102,11 +102,11 @@ func TestCallRuleWithCopy(t *testing.T) {
 	u := loadUniverse(t, "customer-service/models", "customer-service/rules", "customer-service/formulas")
 	in := newTestInterp(u, nil)
 
-	customer := Record{TypeName: "Customer", Fields: map[string]Value{
+	customer := NewRecord("Customer", nil, map[string]Value{
 		"id":    Str("c1"),
 		"name":  Str("Ada"),
 		"email": Str("ada@example.com"),
-	}}
+	})
 	v, fault := in.Call(context.Background(), "renameCustomer", map[string]Value{
 		"customer": customer,
 		"newName":  Str("Grace"),
@@ -115,11 +115,11 @@ func TestCallRuleWithCopy(t *testing.T) {
 		t.Fatalf("Call: %v", fault)
 	}
 	rec := mustRecord(t, v)
-	if rec.Fields["name"] != Str("Grace") {
-		t.Fatalf("name = %v, want Grace", rec.Fields["name"])
+	if rec.Get("name") != Str("Grace") {
+		t.Fatalf("name = %v, want Grace", rec.Get("name"))
 	}
-	if !Equal(rec.Fields["id"], customer.Fields["id"]) {
-		t.Fatalf("id changed: got %v, want %v", rec.Fields["id"], customer.Fields["id"])
+	if !Equal(rec.Get("id"), customer.Get("id")) {
+		t.Fatalf("id changed: got %v, want %v", rec.Get("id"), customer.Get("id"))
 	}
 }
 
@@ -128,17 +128,17 @@ func TestCallConversion(t *testing.T) {
 	u := loadUniverse(t, "customer-service/models", "customer-service/conversions")
 	in := newTestInterp(u, nil)
 
-	customer := Record{TypeName: "Customer", Fields: map[string]Value{
+	customer := NewRecord("Customer", nil, map[string]Value{
 		"id":    Str("c1"),
 		"name":  Str("Ada"),
 		"email": Str("ada@example.com"),
-	}}
+	})
 	v, fault := in.Call(context.Background(), "customerToSummary", map[string]Value{"customer": customer})
 	if fault != nil {
 		t.Fatalf("Call: %v", fault)
 	}
 	rec := mustRecord(t, v)
-	if rec.TypeName != "CustomerSummary" || rec.Fields["id"] != Str("c1") || rec.Fields["name"] != Str("Ada") {
+	if rec.TypeName() != "CustomerSummary" || rec.Get("id") != Str("c1") || rec.Get("name") != Str("Ada") {
 		t.Fatalf("got %s", rec)
 	}
 }
@@ -210,9 +210,9 @@ func TestCorpusForLoopRules(t *testing.T) {
 	orders := func(cents ...int64) Value {
 		elems := make([]Value, len(cents))
 		for i, c := range cents {
-			elems[i] = Record{TypeName: "Order", Fields: map[string]Value{
+			elems[i] = NewRecord("Order", nil, map[string]Value{
 				"total": Int(c),
-			}}
+			})
 		}
 		return List{Elems: elems}
 	}
@@ -251,7 +251,7 @@ func TestCorpusLargeOrderIdsBuildsAList(t *testing.T) {
 	in := newTestInterp(u, nil)
 
 	order := func(id string, total int64) Value {
-		return Record{TypeName: "Order", Fields: map[string]Value{"id": Str(id), "total": Int(total)}}
+		return NewRecord("Order", nil, map[string]Value{"id": Str(id), "total": Int(total)})
 	}
 	orders := List{Elems: []Value{order("A1", 500), order("A2", 12000), order("A3", 9999), order("A4", 10000)}}
 	v, fault := in.Call(context.Background(), "largeOrderIds", map[string]Value{"orders": orders, "threshold": Int(10000)})
@@ -273,10 +273,10 @@ func TestValidateNewCustomerBuiltinMethods(t *testing.T) {
 	in := newTestInterp(u, nil)
 
 	newCustomer := func(name, email string) Value {
-		return Record{TypeName: "NewCustomer", Fields: map[string]Value{
+		return NewRecord("NewCustomer", nil, map[string]Value{
 			"name":  Str(name),
 			"email": Str(email),
-		}}
+		})
 	}
 
 	v, fault := in.Call(context.Background(), "validateNewCustomer", map[string]Value{"input": newCustomer("Ada", "ada@example.com")})

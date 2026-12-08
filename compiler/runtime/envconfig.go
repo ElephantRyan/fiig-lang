@@ -92,7 +92,7 @@ type startupField struct {
 func (in *Interp) MarkDegraded(pkg, route string) {
 	for _, s := range in.startupFields {
 		if s.pkg == pkg && s.route == route {
-			s.rec.Fields[s.field] = Bool(true)
+			s.rec.set(s.field, Bool(true))
 		}
 	}
 }
@@ -165,15 +165,24 @@ func (in *Interp) whenHolds(src ConfigSource) (holds bool, why string) {
 	return bool(b), ""
 }
 
+// configFieldNames is d's fields' names.
+func configFieldNames(d *syntax.ConfigDecl) []string {
+	names := make([]string, len(d.Fields))
+	for i, f := range d.Fields {
+		names[i] = f.Name
+	}
+	return names
+}
+
 // readSource reads one config declaration's fields into values and returns
 // what was wrong with them.
 func (in *Interp) readSource(src ConfigSource, lookup Lookup, partial bool, values map[*syntax.ConfigDecl]Record) []string {
 	var problems []string
-	rec := Record{Fields: map[string]Value{}}
+	rec := emptyRecord(configFieldNames(src.Decl))
 	for _, f := range src.Decl.Fields {
 		// ADR 0127: no variable to read. It is false until the route says so.
 		if f.Startup != "" {
-			rec.Fields[f.Name] = Bool(false)
+			rec.set(f.Name, Bool(false))
 			in.startupFields = append(in.startupFields, startupField{rec: rec, field: f.Name, pkg: src.Package, route: f.Startup})
 			continue
 		}
@@ -199,21 +208,21 @@ func (in *Interp) readSource(src ConfigSource, lookup Lookup, partial bool, valu
 				problems = append(problems, fmt.Sprintf("%s=%s isn't %s; %s", name, shown, problem, src.Where(f)))
 				continue
 			}
-			rec.Fields[f.Name] = v
+			rec.set(f.Name, v)
 		case f.Default != nil:
 			v, fault := in.configDefault(src, f, t)
 			if fault != nil {
 				problems = append(problems, fmt.Sprintf("%s's default: %s", src.Where(f), fault.Message))
 				continue
 			}
-			rec.Fields[f.Name] = v
+			rec.set(f.Name, v)
 		case partial && !given:
 			// `fiig test`: a field the env file doesn't name stays unset, even
 			// one that may be None, so reading it fails the test naming it
 			// (ADR 0091 §5, Hearsay G68). `NAME=` in the env file, or
 			// `fake C { field: None }`, says unset on purpose.
 		case admitsNoneType(t):
-			rec.Fields[f.Name] = None{}
+			rec.set(f.Name, None{})
 		case partial:
 		default:
 			problems = append(problems, fmt.Sprintf("%s is unset; %s needs %s", name, src.Where(f), article(withoutNoneType(t))))
@@ -268,7 +277,7 @@ func (in *Interp) readSetting(src ConfigSource, f syntax.ConfigField, t types.Ty
 	if fault != nil {
 		return []string{fault.Message}
 	}
-	rec.Fields[f.Name] = v
+	rec.set(f.Name, v)
 	return nil
 }
 
@@ -423,7 +432,7 @@ func (in *Interp) configValue(d *syntax.ConfigDecl, field string) (Value, *Fault
 		}
 		return nil, Faultf("config %s was not read before the program started", d.Name)
 	}
-	v, ok := rec.Fields[field]
+	v, ok := rec.Field(field)
 	if !ok {
 		return nil, Faultf("config %s has no field %q", d.Name, field)
 	}

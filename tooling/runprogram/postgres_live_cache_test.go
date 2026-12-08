@@ -121,7 +121,7 @@ func liveColumns(t *testing.T, p runtime.CapabilityProvider, sql string, args ..
 	if f != nil {
 		t.Fatal(f)
 	}
-	return len(v.(runtime.Record).Fields)
+	return v.(runtime.Record).Len()
 }
 
 // The second and later runs of the same SQL send no Parse.
@@ -132,7 +132,7 @@ func TestLivePostgresParsesAStatementOnce(t *testing.T) {
 		if f != nil {
 			t.Fatal(f)
 		}
-		if got := v.(runtime.Record).Fields["n"]; got != runtime.Value(runtime.Int(i+1)) {
+		if got := v.(runtime.Record).Get("n"); got != runtime.Value(runtime.Int(i+1)) {
 			t.Errorf("run %d = %v, want %d", i, got, i+1)
 		}
 	}

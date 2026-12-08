@@ -77,7 +77,7 @@ func TestEveryBytesFieldReadsEitherAlphabet(t *testing.T) {
 			t.Errorf("%s: got %v", text, r)
 			continue
 		}
-		f := r.Value.(Record).Fields
+		f := r.Value.(Record).Fields()
 		if string(f["raw"].(Bytes).B) != want || string(f["plain"].(Bytes).B) != want || string(f["chunks"].(List).Elems[0].(Bytes).B) != want {
 			t.Errorf("%s: got %v", text, r)
 		}

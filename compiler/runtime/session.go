@@ -662,29 +662,29 @@ func stepOf(v Value) (sessionStep, error) {
 		return sessionStep{}, fmt.Errorf("it returned %s, not a Step", v)
 	}
 	var st sessionStep
-	state, okState := rec.Fields["state"].(Bytes)
-	write, okWrite := rec.Fields["write"].(Bytes)
-	replies, okReplies := rec.Fields["replies"].(List)
+	state, okState := rec.Get("state").(Bytes)
+	write, okWrite := rec.Get("write").(Bytes)
+	replies, okReplies := rec.Get("replies").(List)
 	if !okState || !okWrite || !okReplies {
 		return sessionStep{}, fmt.Errorf("it returned %s, not a Step", v)
 	}
 	st.state, st.write = state.B, write.B
-	if n, ok := rec.Fields["accepted"].(Int); ok {
+	if n, ok := rec.Get("accepted").(Int); ok {
 		k := int64(n)
 		st.accepted = &k
 	}
-	if n, ok := rec.Fields["nextTickAt"].(Int); ok {
+	if n, ok := rec.Get("nextTickAt").(Int); ok {
 		at := int64(n)
 		st.nextTickAt = &at
 	}
-	if c, ok := rec.Fields["close"].(EnumValue); ok {
+	if c, ok := rec.Get("close").(EnumValue); ok {
 		st.close = &c
 	}
 	for _, e := range replies.Elems {
 		r, ok := e.(Record)
-		key, okKey := r.Fields["key"].(Int)
-		message, okMessage := r.Fields["message"].(Bytes)
-		last, okLast := r.Fields["last"].(Bool)
+		key, okKey := r.Get("key").(Int)
+		message, okMessage := r.Get("message").(Bytes)
+		last, okLast := r.Get("last").(Bool)
 		if !ok || !okKey || !okMessage || !okLast {
 			return sessionStep{}, fmt.Errorf("its replies hold %s, not a SessionReply", e)
 		}

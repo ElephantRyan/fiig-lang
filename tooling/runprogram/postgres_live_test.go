@@ -43,7 +43,7 @@ func liveCount(t *testing.T, p runtime.CapabilityProvider, sql string, args ...r
 	if f != nil {
 		t.Fatal(f)
 	}
-	return int64(v.(runtime.Record).Fields["n"].(runtime.Int))
+	return int64(v.(runtime.Record).Get("n").(runtime.Int))
 }
 
 // ADR 0084 §3a: past its deadline, a statement is cancelled on the server,

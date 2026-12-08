@@ -93,14 +93,14 @@ func TestRowsReadIntoTheirDeclaredType(t *testing.T) {
 	stateDecl, _ := u.Lookup("ParcelState")
 	d, _ := decimal.Parse("19.90")
 	weight := runtime.Decimal{Decimal: d}
-	parcel := runtime.Record{TypeName: "Parcel", Decl: decl.(*syntax.ModelDecl), Fields: map[string]runtime.Value{
+	parcel := runtime.NewRecord("Parcel", decl.(*syntax.ModelDecl), map[string]runtime.Value{
 		"id":      runtime.Str("p1"),
 		"weight":  weight,
 		"note":    runtime.None{},
 		"state":   runtime.EnumValue{TypeName: "ParcelState", Variant: "Sent", Decl: stateDecl.(*syntax.EnumDecl)},
 		"fragile": runtime.Bool(true),
 		"label":   runtime.Bytes{B: []byte{0xff, 0x00, 0x7f}},
-	}}
+	})
 	ctx := context.Background()
 	if _, f := in.Call(ctx, "saveParcel", map[string]runtime.Value{"p": parcel}); f != nil {
 		t.Fatalf("saveParcel: %v", f)
@@ -112,7 +112,7 @@ func TestRowsReadIntoTheirDeclaredType(t *testing.T) {
 	if !runtime.Equal(got, parcel) {
 		t.Fatalf("got %v, want %v", got, parcel)
 	}
-	if w := got.(runtime.Record).Fields["weight"].(runtime.Decimal).String(); w != "19.90" {
+	if w := got.(runtime.Record).Get("weight").(runtime.Decimal).String(); w != "19.90" {
 		t.Errorf("weight = %s, want its scale kept", w)
 	}
 	ids, f := in.Call(ctx, "parcelIds", nil)

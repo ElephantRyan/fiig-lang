@@ -35,7 +35,7 @@ func scanRow(rows *sql.Rows) (runtime.Record, error) {
 		}
 		fields[col] = v
 	}
-	return runtime.Record{Fields: fields}, nil
+	return runtime.NewRecord("", nil, fields), nil
 }
 
 // fromDriverValue converts one scanned column value (whatever the driver

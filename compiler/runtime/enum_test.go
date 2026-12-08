@@ -83,8 +83,8 @@ func TestCorpusDeductions(t *testing.T) {
 	variant := func(v Value) string { return v.(EnumValue).Variant }
 	// The tenant's default comes from the interpreter, so it carries its
 	// header constants, as every enum value built in fiig does.
-	tenant = Record{TypeName: "Tenant", Fields: map[string]Value{"id": Str("t1"), "defaultSource": None{}}}
-	tenant.Fields["defaultSource"] = resolve("GLBX").Value
+	tenant = NewRecord("Tenant", nil, map[string]Value{"id": Str("t1"), "defaultSource": None{}})
+	tenant = tenant.With("defaultSource", resolve("GLBX").Value)
 
 	if r := resolve("INIT"); !r.Ok || variant(r.Value) != "Initech" {
 		t.Errorf("INIT -> %v", r)

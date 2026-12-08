@@ -29,9 +29,9 @@ func TestTracingRecordsNestedCallSpans(t *testing.T) {
 	rec := &Recorder{}
 	in.Tracer = rec
 
-	newCustomer := Record{TypeName: "NewCustomer", Fields: map[string]Value{
+	newCustomer := NewRecord("NewCustomer", nil, map[string]Value{
 		"name": Str("Ada"), "email": emailAddress("ada@example.com"),
-	}}
+	})
 	_, fault := in.Call(context.Background(), "createCustomer", map[string]Value{"input": newCustomer})
 	if fault != nil {
 		t.Fatalf("Call: %v", fault)
@@ -194,9 +194,9 @@ func TestNoTracerMeansNoOverheadPath(t *testing.T) {
 	if in.Tracer != nil {
 		t.Fatal("expected a nil Tracer by default")
 	}
-	customer := Record{TypeName: "Customer", Fields: map[string]Value{
+	customer := NewRecord("Customer", nil, map[string]Value{
 		"id": customerID("c1"), "name": Str("Ada"), "email": emailAddress("ada@example.com"),
-	}}
+	})
 	if _, fault := in.Call(context.Background(), "renameCustomer", map[string]Value{"customer": customer, "newName": Str("Grace")}); fault != nil {
 		t.Fatalf("Call: %v", fault)
 	}

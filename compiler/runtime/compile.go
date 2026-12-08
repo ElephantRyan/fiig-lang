@@ -922,7 +922,7 @@ func compileFieldAccess(e *syntax.FieldAccess, r *resolver) cexpr {
 		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 			if b := env.local(at, name); b != nil {
 				if rec, ok := b.v.(Record); ok {
-					if f, ok := rec.Fields[field]; ok {
+					if f, ok := rec.Field(field); ok {
 						return f, false, nil
 					}
 				}

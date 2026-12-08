@@ -202,7 +202,7 @@ func decodeJSON(raw any, t types.Type, u fieldTypes, path string) (Value, error)
 			}
 			fields[n] = v
 		}
-		return Record{Fields: fields}, nil
+		return NewRecord("", nil, fields), nil
 	case types.Named:
 		switch decl := t.Decl.(type) {
 		case *syntax.ModelDecl:
@@ -211,15 +211,15 @@ func decodeJSON(raw any, t types.Type, u fieldTypes, path string) (Value, error)
 				return nil, mismatch(path, "expected an object for %s, got %s", decl.Name, jsonKind(raw))
 			}
 			all := decl.AllFields()
-			fields := make(map[string]Value, len(all))
-			for _, f := range all {
+			vals := make([]Value, len(all))
+			for i, f := range all {
 				v, err := decodeField(obj, f, decl, decl.Name, u, path)
 				if err != nil {
 					return nil, err
 				}
-				fields[f.Name] = v
+				vals[i] = v
 			}
-			return Record{TypeName: decl.Name, Fields: fields, Decl: decl}, nil
+			return RecordOf(ShapeOf(decl), vals), nil
 		case *syntax.EnumDecl:
 			if decl == types.JsonValueDecl {
 				return jsonTree(raw), nil
@@ -480,7 +480,7 @@ func DecodeUntypedJSON(raw any) (Value, error) {
 			}
 			fields[k] = fv
 		}
-		return Record{Fields: fields}, nil
+		return NewRecord("", nil, fields), nil
 	default:
 		return nil, fmt.Errorf("unsupported JSON value %T (decode with ParseJSON)", raw)
 	}
@@ -556,14 +556,14 @@ func EncodeJSON(v Value) any {
 		})
 		return pairs
 	case Record:
-		fields := make(map[string]any, len(v.Fields))
-		for k, fv := range v.Fields {
+		fields := make(map[string]any, v.Len())
+		v.Each(func(k string, fv Value) {
 			fields[k] = EncodeJSON(fv)
-		}
-		if v.TypeName == "" {
+		})
+		if v.TypeName() == "" {
 			return fields
 		}
-		return map[string]any{"$type": v.TypeName, "fields": fields}
+		return map[string]any{"$type": v.TypeName(), "fields": fields}
 	case EnumValue:
 		fields := make([]any, len(v.Fields))
 		for i, f := range v.Fields {
@@ -699,17 +699,17 @@ func writeJSONValue(b *bytes.Buffer, v Value, base64url bool) error {
 	case Map:
 		return writeJSONMap(b, v, base64url)
 	case Record:
-		if v.Decl != nil {
+		if decl := v.Decl(); decl != nil {
 			// A model's fields in order, written as writeJSONObject would,
 			// without building its members first (ADR 0154 tier 3).
 			b.WriteByte('{')
-			for i, f := range v.Decl.AllFields() {
+			for i, f := range decl.AllFields() {
 				if i > 0 {
 					b.WriteByte(',')
 				}
 				writeJSONString(b, f.JSONName())
 				b.WriteByte(':')
-				if err := writeJSONValue(b, v.Fields[f.Name], f.Base64URL); err != nil {
+				if err := writeJSONValue(b, v.Get(f.Name), f.Base64URL); err != nil {
 					return err
 				}
 			}
@@ -718,13 +718,8 @@ func writeJSONValue(b *bytes.Buffer, v Value, base64url bool) error {
 		}
 		var members []bodyMember
 		{
-			names := make([]string, 0, len(v.Fields))
-			for n := range v.Fields {
-				names = append(names, n)
-			}
-			sort.Strings(names)
-			for _, n := range names {
-				members = append(members, bodyMember{name: n, value: v.Fields[n]})
+			for _, n := range v.Names() {
+				members = append(members, bodyMember{name: n, value: v.Get(n)})
 			}
 		}
 		return writeJSONObject(b, members)

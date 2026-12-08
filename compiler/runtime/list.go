@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"context"
-	"reflect"
 	"sync/atomic"
 
 	"fiig-lang/compiler/syntax"
@@ -63,10 +62,4 @@ func appendValues(e *syntax.CallExpr, vals []Value) (Value, bool, *Fault) {
 		return nil, false, Faultf("append's first argument is not a list (got %s)", vals[0])
 	}
 	return appendList(list, vals[1]), false, nil
-}
-
-// sameMap reports whether two records share one field map, so Equal can
-// answer without walking it (ADR 0057 §6).
-func sameMap(a, b map[string]Value) bool {
-	return reflect.ValueOf(a).UnsafePointer() == reflect.ValueOf(b).UnsafePointer()
 }

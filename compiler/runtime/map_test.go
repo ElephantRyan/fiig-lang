@@ -116,7 +116,7 @@ func TestMapKeysByValue(t *testing.T) {
 	if m.Len() != 1 || m.String() != "[1.50: b]" {
 		t.Fatalf("decimal keys: %s", m)
 	}
-	rec := func(n int) Value { return Record{TypeName: "P", Fields: map[string]Value{"x": Int(n), "y": Str("s")}} }
+	rec := func(n int) Value { return NewRecord("P", nil, map[string]Value{"x": Int(n), "y": Str("s")}) }
 	m = Map{}.Put(rec(1), Int(1)).Put(rec(1), Int(2)).Put(rec(2), Int(3))
 	if m.Len() != 2 {
 		t.Fatalf("record keys: %s", m)

@@ -367,9 +367,9 @@ private {
 func workloadForms(b testing.TB) workloadRun {
 	orders := make([]Value, 10_000)
 	for i := range orders {
-		orders[i] = Record{TypeName: "Order", Fields: map[string]Value{
+		orders[i] = NewRecord("Order", nil, map[string]Value{
 			"region": Str([]string{"north", "south", "east"}[i%3]), "quantity": Int(int64(i%7 + 1)), "cents": Int(int64(i%500 + 99)),
-		}}
+		})
 	}
 	in := benchInterp(b, `model Order {
     region: string;

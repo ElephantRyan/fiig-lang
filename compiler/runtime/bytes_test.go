@@ -37,12 +37,12 @@ func TestCorpusPostgresFraming(t *testing.T) {
 	if !ok {
 		t.Fatalf("readFrame of a full buffer did not return a Frame")
 	}
-	if frame.Fields["kind"] != Int('R') || !Equal(frame.Fields["body"], b(0, 0, 0, 0)) || !Equal(frame.Fields["rest"], b(readyIdle...)) {
+	if frame.Get("kind") != Int('R') || !Equal(frame.Get("body"), b(0, 0, 0, 0)) || !Equal(frame.Get("rest"), b(readyIdle...)) {
 		t.Fatalf("frame = %s", frame)
 	}
 
-	next, ok := call("readFrame", map[string]Value{"buffer": frame.Fields["rest"]}).(Record)
-	if !ok || next.Fields["kind"] != Int('Z') || !Equal(next.Fields["body"], b('I')) || !Equal(next.Fields["rest"], b()) {
+	next, ok := call("readFrame", map[string]Value{"buffer": frame.Get("rest")}).(Record)
+	if !ok || next.Get("kind") != Int('Z') || !Equal(next.Get("body"), b('I')) || !Equal(next.Get("rest"), b()) {
 		t.Fatalf("second frame = %v", next)
 	}
 
@@ -51,12 +51,12 @@ func TestCorpusPostgresFraming(t *testing.T) {
 		t.Fatalf("readFrame of a partial buffer = %s, want None", v)
 	}
 
-	auth := call("readAuthentication", map[string]Value{"body": frame.Fields["body"]})
+	auth := call("readAuthentication", map[string]Value{"body": frame.Get("body")})
 	if ev, ok := auth.(EnumValue); !ok || ev.Variant != "AuthenticationOk" {
 		t.Fatalf("readAuthentication(ok) = %s", auth)
 	}
 	md5 := call("readFrame", map[string]Value{"buffer": b(md5Request...)}).(Record)
-	salted := call("readAuthentication", map[string]Value{"body": md5.Fields["body"]}).(EnumValue)
+	salted := call("readAuthentication", map[string]Value{"body": md5.Get("body")}).(EnumValue)
 	if salted.Variant != "Md5Password" || !Equal(salted.Fields[0], b(0xDE, 0xAD, 0xBE, 0xEF)) {
 		t.Fatalf("readAuthentication(md5) = %s", salted)
 	}
@@ -84,19 +84,19 @@ func TestCorpusPostgresReadFrames(t *testing.T) {
 		t.Fatalf("readFrames: %v", fault)
 	}
 	got := v.(Record)
-	frames := got.Fields["frames"].(List).Elems
-	if len(frames) != 2 || frames[0].(Record).Fields["kind"] != Int('R') || frames[1].(Record).Fields["kind"] != Int('Z') {
-		t.Fatalf("frames = %s, want R then Z", got.Fields["frames"])
+	frames := got.Get("frames").(List).Elems
+	if len(frames) != 2 || frames[0].(Record).Get("kind") != Int('R') || frames[1].(Record).Get("kind") != Int('Z') {
+		t.Fatalf("frames = %s, want R then Z", got.Get("frames"))
 	}
-	if !Equal(got.Fields["rest"], b(md5Request[:7]...)) {
-		t.Fatalf("rest = %s, want the partial md5 request", got.Fields["rest"])
+	if !Equal(got.Get("rest"), b(md5Request[:7]...)) {
+		t.Fatalf("rest = %s, want the partial md5 request", got.Get("rest"))
 	}
 
 	v, fault = in.Call(context.Background(), "readFrames", map[string]Value{"buffer": b()})
 	if fault != nil {
 		t.Fatalf("readFrames(empty): %v", fault)
 	}
-	if n := len(v.(Record).Fields["frames"].(List).Elems); n != 0 {
+	if n := len(v.(Record).Get("frames").(List).Elems); n != 0 {
 		t.Fatalf("readFrames(empty) gave %d frames, want 0", n)
 	}
 }
@@ -238,9 +238,9 @@ func TestMatchedSegmentsShareTheInput(t *testing.T) {
 func TestCorpusHTTPRequestBytes(t *testing.T) {
 	u := loadUniverse(t, "acme-http/src")
 	in := newTestInterp(u, nil)
-	request := Record{TypeName: "WebRequest", Fields: map[string]Value{
+	request := NewRecord("WebRequest", nil, map[string]Value{
 		"host": Str("pay.example"), "path": Str("/v1/charges"), "body": Str("amount=5"), "authorization": None{},
-	}}
+	})
 	v, fault := in.Call(context.Background(), "httpRequest", map[string]Value{"request": request})
 	if fault != nil {
 		t.Fatalf("httpRequest: %v", fault)
@@ -250,7 +250,7 @@ func TestCorpusHTTPRequestBytes(t *testing.T) {
 		t.Fatalf("httpRequest = %s, want %q", v, want)
 	}
 	// ADR 0071 §4: the key a provider revealed goes out as one header.
-	request.Fields["authorization"] = Str("Bearer sk_test")
+	request = request.With("authorization", Str("Bearer sk_test"))
 	v, _ = in.Call(context.Background(), "httpRequest", map[string]Value{"request": request})
 	want = "POST /v1/charges HTTP/1.1\r\nHost: pay.example\r\nAuthorization: Bearer sk_test\r\nContent-Length: 8\r\nConnection: close\r\n\r\namount=5"
 	if !Equal(v, Bytes{B: []byte(want)}) {

@@ -53,7 +53,7 @@ func TestBytesDecodeFromEitherAlphabet(t *testing.T) {
 		`iVBORw0K\nGgr7/w==\n`, // wrapped, as GitHub's contents API sends it
 	} {
 		r := callJSON(t, in, "readAttachment", map[string]Value{"body": Str(`{"name": "logo.png", "content": "` + content + `"}`)}).(Result)
-		if !r.Ok || string(r.Value.(Record).Fields["content"].(Bytes).B) != want {
+		if !r.Ok || string(r.Value.(Record).Get("content").(Bytes).B) != want {
 			t.Errorf("%s: got %v", content, r)
 		}
 	}

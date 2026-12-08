@@ -130,11 +130,11 @@ func TestRetrieveCustomersScaleBoundsConcurrency(t *testing.T) {
 				return None{}, nil
 			}
 			id := keyString(args[1])
-			return Record{Fields: map[string]Value{
+			return NewRecord("", nil, map[string]Value{
 				"id":    Str(id),
 				"name":  Str("name-" + id),
 				"email": Str(id + "@example.com"),
-			}}, nil
+			}), nil
 		},
 	})
 	in := newTestInterp(u, caps)

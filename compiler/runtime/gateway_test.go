@@ -80,11 +80,11 @@ func selectColumns(query Value, row Value) Value {
 	fields := map[string]Value{}
 	for _, col := range strings.Split(list, ",") {
 		col = strings.TrimSpace(col)
-		if v, ok := rec.Fields[col]; ok {
+		if v, ok := rec.Field(col); ok {
 			fields[col] = v
 		}
 	}
-	return Record{Fields: fields}
+	return NewRecord("", nil, fields)
 }
 
 func (db *fakeDatabase) Begin(ctx context.Context, _ TxOptions) (Tx, *Fault) {
@@ -104,11 +104,11 @@ func (tx fakeTx) Commit() *Fault   { return nil }
 func (tx fakeTx) Rollback() *Fault { return nil }
 
 func (db *fakeDatabase) insert(id, name, email string) {
-	row := Record{Fields: map[string]Value{
+	row := NewRecord("", nil, map[string]Value{
 		"id":    Str(id),
 		"name":  Str(name),
 		"email": Str(email),
-	}}
+	})
 	db.rowsByID[id] = row
 	db.rowsByEmail[email] = row
 }
@@ -143,8 +143,8 @@ func TestGetCustomerStepViaSimulatedCapability(t *testing.T) {
 		t.Fatalf("got Err(%s), want Ok", rv.Value)
 	}
 	customer := mustRecord(t, rv.Value)
-	if customer.Fields["name"] != Str("Ada") {
-		t.Fatalf("name = %v, want Ada", customer.Fields["name"])
+	if customer.Get("name") != Str("Ada") {
+		t.Fatalf("name = %v, want Ada", customer.Get("name"))
 	}
 
 	v, fault = in.Call(context.Background(), "getCustomer", map[string]Value{"id": customerID("missing")})
@@ -174,10 +174,10 @@ func TestCreateCustomerWorkflowComposesGatewaysAndRules(t *testing.T) {
 	caps.Register("Random", NewSeededRandomProvider(1))
 	in := newTestInterp(u, caps)
 
-	newCustomer := Record{TypeName: "NewCustomer", Fields: map[string]Value{
+	newCustomer := NewRecord("NewCustomer", nil, map[string]Value{
 		"name":  Str("Ada"),
 		"email": emailAddress("ada@example.com"),
-	}}
+	})
 	v, fault := in.Call(context.Background(), "createCustomer", map[string]Value{"input": newCustomer})
 	if fault != nil {
 		t.Fatalf("Call: %v", fault)
@@ -187,15 +187,15 @@ func TestCreateCustomerWorkflowComposesGatewaysAndRules(t *testing.T) {
 		t.Fatalf("got Err(%s), want Ok", rv.Value)
 	}
 	customer := mustRecord(t, rv.Value)
-	if customer.Fields["name"] != Str("Ada") {
+	if customer.Get("name") != Str("Ada") {
 		t.Fatalf("got %s", customer)
 	}
 
 	// Blank name -> validateNewCustomer's Err propagates through the `?`.
-	blank := Record{TypeName: "NewCustomer", Fields: map[string]Value{
+	blank := NewRecord("NewCustomer", nil, map[string]Value{
 		"name":  Str(""),
 		"email": emailAddress("x@example.com"),
-	}}
+	})
 	v, fault = in.Call(context.Background(), "createCustomer", map[string]Value{"input": blank})
 	if fault != nil {
 		t.Fatalf("Call: %v", fault)
@@ -207,10 +207,10 @@ func TestCreateCustomerWorkflowComposesGatewaysAndRules(t *testing.T) {
 
 	// Email already in use -> insertCustomer's unique conflict, handled as
 	// CustomerError.EmailAlreadyInUse (ADR 0087).
-	taken := Record{TypeName: "NewCustomer", Fields: map[string]Value{
+	taken := NewRecord("NewCustomer", nil, map[string]Value{
 		"name":  Str("Bob"),
 		"email": emailAddress("taken@example.com"),
-	}}
+	})
 	v, fault = in.Call(context.Background(), "createCustomer", map[string]Value{"input": taken})
 	if fault != nil {
 		t.Fatalf("Call: %v", fault)
@@ -245,10 +245,10 @@ func TestCheckoutWorkflowNestedMatchAndCatchAllResultBinding(t *testing.T) {
 	})
 	in := newTestInterp(u, caps)
 
-	newCustomer := Record{TypeName: "NewCustomer", Fields: map[string]Value{
+	newCustomer := NewRecord("NewCustomer", nil, map[string]Value{
 		"name":  Str("Ada"),
 		"email": emailAddress("ada@example.com"),
-	}}
+	})
 	v, fault := in.Call(context.Background(), "checkout", map[string]Value{
 		"orderId": Str("o1"),
 		"input":   newCustomer,
@@ -283,10 +283,10 @@ func TestCheckoutWorkflowReinterpretsOutOfStock(t *testing.T) {
 	caps.Register("Random", NewSeededRandomProvider(1))
 	in := newTestInterp(u, caps)
 
-	newCustomer := Record{TypeName: "NewCustomer", Fields: map[string]Value{
+	newCustomer := NewRecord("NewCustomer", nil, map[string]Value{
 		"name":  Str("Ada"),
 		"email": emailAddress("ada@example.com"),
-	}}
+	})
 	v, fault := in.Call(context.Background(), "checkout", map[string]Value{
 		"orderId": Str("o1"),
 		"input":   newCustomer,

@@ -361,10 +361,10 @@ func readApplied(ctx context.Context, db runtime.CapabilityProvider) (map[string
 	out := map[string]map[int]recorded{}
 	for _, r := range rows.Elems {
 		rec, _ := r.(runtime.Record)
-		pkg, _ := rec.Fields["package"].(runtime.Str)
-		n, _ := rec.Fields["number"].(runtime.Int)
-		name, _ := rec.Fields["name"].(runtime.Str)
-		sum, _ := rec.Fields["sha256"].(runtime.Str)
+		pkg, _ := rec.Get("package").(runtime.Str)
+		n, _ := rec.Get("number").(runtime.Int)
+		name, _ := rec.Get("name").(runtime.Str)
+		sum, _ := rec.Get("sha256").(runtime.Str)
 		if out[string(pkg)] == nil {
 			out[string(pkg)] = map[int]recorded{}
 		}

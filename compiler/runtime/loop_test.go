@@ -39,7 +39,7 @@ func runLoopProgram(t *testing.T, src, name string, args map[string]Value) Value
 func orderList(amounts ...int64) List {
 	elems := make([]Value, len(amounts))
 	for i, a := range amounts {
-		elems[i] = Record{TypeName: "Order", Fields: map[string]Value{"amount": Int(a)}}
+		elems[i] = NewRecord("Order", nil, map[string]Value{"amount": Int(a)})
 	}
 	return List{Elems: elems}
 }

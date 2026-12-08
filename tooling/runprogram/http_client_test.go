@@ -192,10 +192,10 @@ func describeReply(v runtime.Value) string {
 		return strings.Join(parts, " ")
 	}
 	rec := r.Value.(runtime.Record)
-	out := rec.Fields["status"].String() + " " + string(rec.Fields["body"].(runtime.Bytes).B)
-	for _, h := range rec.Fields["headers"].(runtime.List).Elems {
+	out := rec.Get("status").String() + " " + string(rec.Get("body").(runtime.Bytes).B)
+	for _, h := range rec.Get("headers").(runtime.List).Elems {
 		hr := h.(runtime.Record)
-		out += " " + string(hr.Fields["name"].(runtime.Str)) + "=" + string(hr.Fields["value"].(runtime.Str))
+		out += " " + string(hr.Get("name").(runtime.Str)) + "=" + string(hr.Get("value").(runtime.Str))
 	}
 	return out
 }

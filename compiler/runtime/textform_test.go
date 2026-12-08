@@ -85,7 +85,7 @@ func TestSpellingsInConfig(t *testing.T) {
 	if len(problems) > 0 {
 		t.Fatalf("past_due: %v", problems)
 	}
-	if got := in.Config[d.(*syntax.ConfigDecl)].Fields["status"].(EnumValue).Variant; got != "PastDue" {
+	if got := in.Config[d.(*syntax.ConfigDecl)].Get("status").(EnumValue).Variant; got != "PastDue" {
 		t.Errorf("past_due read as %s", got)
 	}
 	if _, problems := load("PastDue"); len(problems) != 1 || !strings.Contains(problems[0], "(active, past_due, Legacy)") {

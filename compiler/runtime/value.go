@@ -19,7 +19,6 @@ package runtime
 
 import (
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -84,33 +83,6 @@ func (l List) String() string {
 		parts[i] = e.String()
 	}
 	return "[" + strings.Join(parts, ", ") + "]"
-}
-
-// Record is a model instance or an anonymous structural record — most commonly
-// the shape a simulated capability call hands back (get_customer.fiig's
-// `row`), which has no declared type at all (TypeName == "").
-type Record struct {
-	TypeName string
-	Fields   map[string]Value
-	// Decl is the model a model instance was built or decoded as, so the
-	// JSON encoder writes its fields in declared order by their JSON names
-	// (ADR 0073 §6); nil for an anonymous record. Equal ignores it.
-	Decl *syntax.ModelDecl
-}
-
-func (Record) isValue() {}
-func (r Record) String() string {
-	names := make([]string, 0, len(r.Fields))
-	for n := range r.Fields {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	parts := make([]string, len(names))
-	for i, n := range names {
-		parts[i] = n + ": " + r.Fields[n].String()
-	}
-	prefix := r.TypeName
-	return prefix + "{" + strings.Join(parts, ", ") + "}"
 }
 
 // EnumValue is one constructed variant of a declared `enum` type
@@ -213,19 +185,7 @@ func Equal(a, b Value) bool {
 		return ok
 	case Record:
 		bv, ok := b.(Record)
-		if !ok || a.TypeName != bv.TypeName || len(a.Fields) != len(bv.Fields) {
-			return false
-		}
-		if sameMap(a.Fields, bv.Fields) {
-			return true
-		}
-		for k, av := range a.Fields {
-			bvv, ok := bv.Fields[k]
-			if !ok || !Equal(av, bvv) {
-				return false
-			}
-		}
-		return true
+		return ok && equalRecords(a, bv)
 	case EnumValue:
 		bv, ok := b.(EnumValue)
 		if !ok || a.TypeName != bv.TypeName || a.Variant != bv.Variant || len(a.Fields) != len(bv.Fields) {

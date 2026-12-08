@@ -291,8 +291,8 @@ func (p *DriverProvider) run(ctx context.Context, pc *pooledConn, what, sql stri
 		}
 		// The connection's value after the statement, kept even when it
 		// failed: a driver records what the server now holds (§1a).
-		pc.state = run.Fields["connection"]
-		out = run.Fields["result"]
+		pc.state = run.Get("connection")
+		out = run.Get("result")
 	}
 	r, ok := out.(Result)
 	if !ok {
@@ -363,14 +363,14 @@ func plain(v Value) string {
 // keyed by column name.
 func resultValue(method string, res Record) (Value, *Fault) {
 	if method == "execute" {
-		n, ok := res.Fields["affected"].(Int)
+		n, ok := res.Get("affected").(Int)
 		if !ok {
 			return nil, Faultf("Database.execute: the driver's result has no affected count")
 		}
 		return n, nil
 	}
-	cols, _ := res.Fields["columns"].(List)
-	rows, _ := res.Fields["rows"].(List)
+	cols, _ := res.Get("columns").(List)
+	rows, _ := res.Get("rows").(List)
 	names := make([]string, len(cols.Elems))
 	seen := map[string]bool{}
 	for i, c := range cols.Elems {
@@ -380,17 +380,22 @@ func resultValue(method string, res Record) (Value, *Fault) {
 		}
 		seen[names[i]] = true
 	}
+	shape := ShapeNamed("", names)
+	slots := make([]int, len(names))
+	for j, n := range names {
+		slots[j] = shape.Index(n)
+	}
 	records := make([]Value, len(rows.Elems))
 	for i, r := range rows.Elems {
 		row, _ := r.(List)
 		if len(row.Elems) != len(names) {
 			return nil, Faultf("Database.%s: row %d has %d values for %d columns", method, i+1, len(row.Elems), len(names))
 		}
-		fields := make(map[string]Value, len(names))
+		vals := make([]Value, len(names))
 		for j, v := range row.Elems {
-			fields[names[j]] = fromSqlValue(v)
+			vals[slots[j]] = fromSqlValue(v)
 		}
-		records[i] = Record{Fields: fields}
+		records[i] = RecordOf(shape, vals)
 	}
 	if method == "queryOne" {
 		if len(records) == 0 {
@@ -509,7 +514,7 @@ func (p *DriverProvider) open(ctx context.Context) (*pooledConn, *Fault) {
 			f = Faultf("Database: connecting with driver %s: %s", p.path, msg)
 		} else if p.stateful {
 			if rec, ok := r.Value.(Record); ok {
-				conn, state = rec.Fields["connection"], rec
+				conn, state = rec.Get("connection"), rec
 			}
 		} else {
 			conn = r.Value
@@ -562,7 +567,7 @@ func (p *DriverProvider) finish(ctx context.Context, pc *pooledConn, keep bool) 
 // running, on a connection of its own that ends with the cancel (§3a).
 func (p *DriverProvider) cancel(pc *pooledConn) {
 	rec, _ := pc.state.(Record)
-	key, ok := rec.Fields["cancelKey"].(Bytes)
+	key, ok := rec.Get("cancelKey").(Bytes)
 	if !ok || len(key.B) == 0 {
 		return
 	}

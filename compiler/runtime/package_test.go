@@ -95,13 +95,13 @@ func TestCallCrossPackage(t *testing.T) {
 	in.Imports = imports
 	in.Groups = groups
 
-	from := Record{TypeName: "Instant", Fields: map[string]Value{"days": Int(10)}}
+	from := NewRecord("Instant", nil, map[string]Value{"days": Int(10)})
 	v, fault := in.Call(context.Background(), "computeFollowUpDate", map[string]Value{"from": from})
 	if fault != nil {
 		t.Fatalf("Call: %v", fault)
 	}
 	rec := mustRecord(t, v)
-	if rec.TypeName != "Instant" || rec.Fields["days"] != Int(13) {
+	if rec.TypeName() != "Instant" || rec.Get("days") != Int(13) {
 		t.Fatalf("got %+v, want Instant{days: 13}", rec)
 	}
 }
@@ -131,7 +131,7 @@ activity bogus(from: systemTime.Instant) -> systemTime.Instant {
 	in := New(universe, NewCapabilityRegistry())
 	in.Imports = map[string]map[string]*types.Package{"bogus": aliases}
 
-	from := Record{TypeName: "Instant", Fields: map[string]Value{"days": Int(1)}}
+	from := NewRecord("Instant", nil, map[string]Value{"days": Int(1)})
 	_, fault := in.Call(context.Background(), "bogus", map[string]Value{"from": from})
 	if fault == nil {
 		t.Fatal("want a fault for a qualified call to a nonexistent declaration")

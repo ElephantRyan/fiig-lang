@@ -3,7 +3,6 @@ package runtime
 import (
 	"fmt"
 	"math"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -74,13 +73,11 @@ func readRow(row Record, t types.Type, u fieldTypes) (Value, error) {
 			return readModelRow(row, decl, u)
 		}
 	}
-	if len(row.Fields) != 1 {
-		return nil, fmt.Errorf("the query returns %d columns (%s), but reads one %s", len(row.Fields), columnList(row), t)
+	if row.Len() != 1 {
+		return nil, fmt.Errorf("the query returns %d columns (%s), but reads one %s", row.Len(), columnList(row), t)
 	}
-	for col, v := range row.Fields {
-		return readColumn(col, v, t, "the query's "+t.String())
-	}
-	return nil, nil
+	col := row.Names()[0]
+	return readColumn(col, row.Get(col), t, "the query's "+t.String())
 }
 
 // readModelRow matches each column to a field: the field of its exact
@@ -96,11 +93,7 @@ func readModelRow(row Record, decl *syntax.ModelDecl, u fieldTypes) (Value, erro
 		exact[f.Name] = true
 		byKey[syntax.ColumnKey(f.Name)] = f.Name
 	}
-	cols := make([]string, 0, len(row.Fields))
-	for col := range row.Fields {
-		cols = append(cols, col)
-	}
-	sort.Strings(cols)
+	cols := row.Names()
 	columnOf := make(map[string]string, len(all))
 	var extra []string
 	for _, col := range cols {
@@ -120,8 +113,8 @@ func readModelRow(row Record, decl *syntax.ModelDecl, u fieldTypes) (Value, erro
 	if len(extra) > 0 {
 		return nil, fmt.Errorf("column %s has no field in %s; select only the columns %s reads", strings.Join(extra, ", "), decl.Name, decl.Name)
 	}
-	fields := make(map[string]Value, len(all))
-	for _, f := range all {
+	vals := make([]Value, len(all))
+	for i, f := range all {
 		ft, ok := u(decl, f.Type)
 		if !ok {
 			return nil, fmt.Errorf("%s.%s has a type that doesn't resolve", decl.Name, f.Name)
@@ -136,13 +129,13 @@ func readModelRow(row Record, decl *syntax.ModelDecl, u fieldTypes) (Value, erro
 			}
 			return nil, fmt.Errorf("%s.%s has no column (looked for %s); the query returns %s%s", decl.Name, f.Name, lookedFor(f.Name), columnList(row), hint)
 		}
-		read, err := readColumn(col, row.Fields[col], ft, decl.Name+"."+f.Name)
+		read, err := readColumn(col, row.Get(col), ft, decl.Name+"."+f.Name)
 		if err != nil {
 			return nil, err
 		}
-		fields[f.Name] = read
+		vals[i] = read
 	}
-	return Record{TypeName: decl.Name, Fields: fields, Decl: decl}, nil
+	return RecordOf(ShapeOf(decl), vals), nil
 }
 
 // lookedFor is a field's name and its snake_case spelling, the two a
@@ -291,11 +284,10 @@ func storedAs(v Value) string {
 }
 
 func columnList(row Record) string {
-	cols := make([]string, 0, len(row.Fields))
-	for c := range row.Fields {
-		cols = append(cols, strconv.Quote(c))
+	cols := row.Names()
+	for i, c := range cols {
+		cols[i] = strconv.Quote(c)
 	}
-	sort.Strings(cols)
 	if len(cols) == 0 {
 		return "no columns"
 	}

@@ -118,7 +118,7 @@ func (db *adapterFakeDB) Call(_ context.Context, method string, args []runtime.V
 			// the simulated row's email in sync so a reread sees it.
 			id := keyOf(args[2])
 			if row, ok := db.rows[id].(runtime.Record); ok {
-				row.Fields["email"] = runtime.Str(keyOf(args[1]))
+				row = row.With("email", runtime.Str(keyOf(args[1])))
 				db.rows[id] = row
 			}
 		}
@@ -142,7 +142,7 @@ func (tx adapterFakeTx) Rollback() *runtime.Fault { return nil }
 
 func keyOf(v runtime.Value) string {
 	if r, ok := v.(runtime.Record); ok {
-		if inner, ok := r.Fields["value"]; ok {
+		if inner, ok := r.Field("value"); ok {
 			return keyOf(inner)
 		}
 	}
@@ -150,9 +150,9 @@ func keyOf(v runtime.Value) string {
 }
 
 func (db *adapterFakeDB) insert(id, name, email string) {
-	db.rows[id] = runtime.Record{Fields: map[string]runtime.Value{
+	db.rows[id] = runtime.NewRecord("", nil, map[string]runtime.Value{
 		"id": runtime.Str(id), "name": runtime.Str(name), "email": runtime.Str(email),
-	}}
+	})
 }
 
 func TestHTTPDefaultMappingGET(t *testing.T) {
@@ -319,7 +319,7 @@ func TestCLIDispatch(t *testing.T) {
 		t.Fatalf("Status = %d, want 200", resp.Status)
 	}
 	rec, ok := resp.Body.(runtime.Record)
-	if !ok || rec.TypeName != "Customer" {
+	if !ok || rec.TypeName() != "Customer" {
 		t.Fatalf("got %#v, want a Customer record", resp.Body)
 	}
 

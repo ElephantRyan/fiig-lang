@@ -24,7 +24,7 @@ func TestPostgresPreparesAStatementOnce(t *testing.T) {
 	in, _ := pgInterp(t, pgSettings(server.listen(t), ""))
 	for range 3 {
 		v, f := in.Call(context.Background(), "findPet", map[string]runtime.Value{"name": runtime.Str("Rex")})
-		if f != nil || v.(runtime.Record).Fields["name"] != runtime.Value(runtime.Str("Rex")) {
+		if f != nil || v.(runtime.Record).Get("name") != runtime.Value(runtime.Str("Rex")) {
 			t.Fatalf("findPet = %v, %v", v, f)
 		}
 	}

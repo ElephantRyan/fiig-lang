@@ -47,8 +47,8 @@ func TestQueryOneReturnsRowOrNone(t *testing.T) {
 	if !ok {
 		t.Fatalf("got %T, want Record", v)
 	}
-	if rec.Fields["name"] != runtime.Str("Ada") {
-		t.Fatalf("name = %v, want Ada", rec.Fields["name"])
+	if rec.Get("name") != runtime.Str("Ada") {
+		t.Fatalf("name = %v, want Ada", rec.Get("name"))
 	}
 
 	v, fault = p.Call(context.Background(), "queryOne", []runtime.Value{
@@ -79,7 +79,7 @@ func TestQueryManyReturnsAllMatchingRows(t *testing.T) {
 		t.Fatalf("got %#v, want a 2-element List", v)
 	}
 	first := list.Elems[0].(runtime.Record)
-	if first.Fields["name"] != runtime.Str("Ada") {
+	if first.Get("name") != runtime.Str("Ada") {
 		t.Fatalf("got %s", first)
 	}
 }
@@ -229,7 +229,7 @@ func TestFloatColumnsRoundTrip(t *testing.T) {
 	if fault != nil {
 		t.Fatalf("queryOne: %v", fault)
 	}
-	if got := v.(runtime.Record).Fields["celsius"]; got != runtime.Float(-12.75) {
+	if got := v.(runtime.Record).Get("celsius"); got != runtime.Float(-12.75) {
 		t.Fatalf("celsius = %v, want -12.75", got)
 	}
 }
@@ -256,7 +256,7 @@ func TestDecimalBindsAsText(t *testing.T) {
 		t.Fatalf("queryOne: %v", fault)
 	}
 	row := v.(runtime.Record)
-	if row.Fields["kilograms"] != runtime.Str("1.50") || row.Fields["kind"] != runtime.Str("text") {
+	if row.Get("kilograms") != runtime.Str("1.50") || row.Get("kind") != runtime.Str("text") {
 		t.Fatalf("row = %v, want kilograms 1.50 stored as text", row)
 	}
 }

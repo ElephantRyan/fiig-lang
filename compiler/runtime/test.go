@@ -447,7 +447,7 @@ func (in *Interp) testConfigValue(ctx context.Context, d *syntax.ConfigDecl, fie
 	if v, ok := run.config[d][field]; ok {
 		return v, nil, true
 	}
-	if v, ok := in.Config[d].Fields[field]; ok {
+	if v, ok := in.Config[d].Field(field); ok {
 		return v, nil, true
 	}
 	env := ""

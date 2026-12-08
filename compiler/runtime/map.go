@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"hash/maphash"
 	"math"
-	"sort"
 	"strings"
 )
 
@@ -185,15 +184,10 @@ func writeHash(h *maphash.Hash, v Value) {
 		}
 	case Record:
 		h.WriteByte('r')
-		text(v.TypeName)
-		names := make([]string, 0, len(v.Fields))
-		for name := range v.Fields {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		for _, name := range names {
+		text(v.TypeName())
+		for _, name := range v.Names() {
 			text(name)
-			writeHash(h, v.Fields[name])
+			writeHash(h, v.Get(name))
 		}
 	case EnumValue:
 		h.WriteByte('e')

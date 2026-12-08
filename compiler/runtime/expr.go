@@ -429,7 +429,7 @@ func (in *Interp) fieldOf(ctx context.Context, target Value, field string) (Valu
 		}
 		return nil, false, Faultf("%s has no field %q", target, field)
 	}
-	v, ok := rec.Fields[field]
+	v, ok := rec.Field(field)
 	if !ok {
 		return nil, false, Faultf("%s has no field %q", rec, field)
 	}

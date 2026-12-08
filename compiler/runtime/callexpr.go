@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"strings"
+	"sync"
 
 	"fiig-lang/compiler/syntax"
 	"fiig-lang/compiler/types"
@@ -100,7 +101,8 @@ func httpResponseWith(e *syntax.CallExpr, eval argEval) (Value, bool, *Fault) {
 	if fault != nil || earlyReturn {
 		return early, earlyReturn, fault
 	}
-	fields := make(map[string]Value, len(types.HttpResponseFieldNames))
+	shape := httpResponseShape()
+	vals := make([]Value, len(shape.Names))
 	for _, n := range types.HttpResponseFieldNames {
 		v, ok := supplied[n]
 		if !ok {
@@ -109,10 +111,15 @@ func httpResponseWith(e *syntax.CallExpr, eval argEval) (Value, bool, *Fault) {
 			}
 			v = None{}
 		}
-		fields[n] = v
+		vals[shape.Index(n)] = v
 	}
-	return Record{TypeName: types.HttpResponseName, Fields: fields}, false, nil
+	return RecordOf(shape, vals), false, nil
 }
+
+// httpResponseShape is every HttpResponse's shape.
+var httpResponseShape = sync.OnceValue(func() *Shape {
+	return ShapeNamed(types.HttpResponseName, types.HttpResponseFieldNames)
+})
 
 // constructible reports whether decl is a model, constructed
 // by calling its own name — the one shape decl.(syntax.Decl) can be
@@ -145,50 +152,104 @@ type argEval func(i int) (Value, bool, *Fault)
 func constructDeclWith(decl syntax.Decl, displayName string, args []syntax.Arg, eval argEval) (Value, bool, *Fault) {
 	switch decl := decl.(type) {
 	case *syntax.ModelDecl:
-		names := fieldNames(decl.Fields)
-		supplied, early, earlyReturn, fault := argsSupplied(args, names, eval)
-		if fault != nil || earlyReturn {
-			return early, earlyReturn, fault
-		}
-		fields := make(map[string]Value, len(decl.Fields))
-		// A record is flat (ADR 0045): an embedded model's fields are merged
-		// in first, so an explicit field of the same name — which shadows
-		// the promoted one — is written over it.
-		for _, f := range decl.Fields {
-			if !f.Embedded {
-				continue
-			}
-			v, ok := supplied[f.Name]
-			if !ok {
-				return nil, false, Faultf("%s requires field %q", decl.Name, f.Name)
-			}
-			inner, isRec := v.(Record)
-			if !isRec {
-				return nil, false, Faultf("%s: embedded %q must be given a %s value", decl.Name, f.Name, f.Name)
-			}
-			for k, fv := range inner.Fields {
-				fields[k] = fv
-			}
-		}
-		for _, f := range decl.Fields {
-			if f.Embedded {
-				continue
-			}
-			v, ok := supplied[f.Name]
-			if !ok {
-				// The checker lets an optional field be left out (A3 is
-				// only for required ones); it is None.
-				if !syntax.AdmitsNone(f.Type) {
-					return nil, false, Faultf("%s requires field %q", decl.Name, f.Name)
-				}
-				v = None{}
-			}
-			fields[f.Name] = v
-		}
-		return Record{TypeName: decl.Name, Fields: fields, Decl: decl}, false, nil
+		return constructModel(decl, ShapeOf(decl), args, eval)
 	default:
 		return nil, false, Faultf("%q is not constructible", displayName)
 	}
+}
+
+// constructModel is constructDeclWith for a model, whose shape is shape:
+// each argument straight into its field's slot (ADR 0162).
+func constructModel(decl *syntax.ModelDecl, shape *Shape, args []syntax.Arg, eval argEval) (Value, bool, *Fault) {
+	var buf [8]Value
+	supplied := buf[:0]
+	if len(decl.Fields) > len(buf) {
+		supplied = make([]Value, 0, len(decl.Fields))
+	}
+	supplied = supplied[:len(decl.Fields)]
+	posIdx := 0
+	for i, a := range args {
+		v, earlyReturn, fault := eval(i)
+		if fault != nil || earlyReturn {
+			return v, earlyReturn, fault
+		}
+		if a.Name != "" {
+			j := 0
+			for j < len(decl.Fields) && decl.Fields[j].Name != a.Name {
+				j++
+			}
+			if j == len(decl.Fields) {
+				return nil, false, Faultf("no parameter named %q", a.Name)
+			}
+			supplied[j] = v
+			continue
+		}
+		for posIdx < len(decl.Fields) && supplied[posIdx] != nil {
+			posIdx++
+		}
+		if posIdx >= len(decl.Fields) {
+			return nil, false, Faultf("too many arguments")
+		}
+		supplied[posIdx] = v
+		posIdx++
+	}
+	vals := make([]Value, len(shape.Names))
+	var extra map[string]Value // an embedded field the shape lacks: an unflattened model
+	// A record is flat (ADR 0045): an embedded model's fields are merged
+	// in first, so an explicit field of the same name — which shadows
+	// the promoted one — is written over it.
+	for j, f := range decl.Fields {
+		if !f.Embedded {
+			continue
+		}
+		if supplied[j] == nil {
+			return nil, false, Faultf("%s requires field %q", decl.Name, f.Name)
+		}
+		inner, isRec := supplied[j].(Record)
+		if !isRec {
+			return nil, false, Faultf("%s: embedded %q must be given a %s value", decl.Name, f.Name, f.Name)
+		}
+		inner.Each(func(k string, fv Value) {
+			if i := shape.Index(k); i >= 0 {
+				vals[i] = fv
+				return
+			}
+			if extra == nil {
+				extra = map[string]Value{}
+			}
+			extra[k] = fv
+		})
+	}
+	for j, f := range decl.Fields {
+		if f.Embedded {
+			continue
+		}
+		v := supplied[j]
+		if v == nil {
+			// The checker lets an optional field be left out (A3 is
+			// only for required ones); it is None.
+			if !syntax.AdmitsNone(f.Type) {
+				return nil, false, Faultf("%s requires field %q", decl.Name, f.Name)
+			}
+			v = None{}
+		}
+		if i := shape.slotOf(j, f.Name); i >= 0 {
+			vals[i] = v
+			continue
+		}
+		if extra == nil {
+			extra = map[string]Value{}
+		}
+		extra[f.Name] = v
+	}
+	if extra != nil {
+		rec := RecordOf(shape, vals)
+		for k, v := range extra {
+			rec = rec.With(k, v)
+		}
+		return rec, false, nil
+	}
+	return RecordOf(shape, vals), false, nil
 }
 
 // callDeclInPackage looks up field (a bare name) in pkg's own Universe
@@ -457,24 +518,20 @@ func copyWith(e *syntax.CallExpr, eval argEval) (Value, bool, *Fault) {
 	if !ok {
 		return nil, false, Faultf("copy(...) base is not a record (got %s)", base)
 	}
-	fields := make(map[string]Value, len(rec.Fields))
-	for k, v := range rec.Fields {
-		fields[k] = v
-	}
 	for i, a := range e.Args[1:] {
 		if a.Name == "" {
 			return nil, false, Faultf("copy(...) overrides must be named")
 		}
-		if _, exists := fields[a.Name]; !exists {
-			return nil, false, Faultf("%s has no field %q", rec.TypeName, a.Name)
+		if _, exists := rec.Field(a.Name); !exists {
+			return nil, false, Faultf("%s has no field %q", rec.TypeName(), a.Name)
 		}
 		v, earlyReturn, fault := eval(i + 1)
 		if fault != nil || earlyReturn {
 			return v, earlyReturn, fault
 		}
-		fields[a.Name] = v
+		rec = rec.With(a.Name, v)
 	}
-	return Record{TypeName: rec.TypeName, Fields: fields, Decl: rec.Decl}, false, nil
+	return rec, false, nil
 }
 
 // evalArgs matches args against names by name or position (mirroring

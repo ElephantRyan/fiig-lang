@@ -32,7 +32,7 @@ func (s *DatabaseSettings) Version(ctx context.Context) (int64, *runtime.Fault) 
 		return 0, f
 	}
 	rec, _ := v.(runtime.Record)
-	n, _ := rec.Fields["version"].(runtime.Int)
+	n, _ := rec.Get("version").(runtime.Int)
 	return int64(n), nil
 }
 
@@ -51,9 +51,9 @@ func (s *DatabaseSettings) Load(ctx context.Context) (map[string]map[string]stri
 	out := map[string]map[string]string{}
 	for _, r := range rows.Elems {
 		rec, _ := r.(runtime.Record)
-		pkg, _ := rec.Fields["package"].(runtime.Str)
-		name, _ := rec.Fields["name"].(runtime.Str)
-		value, _ := rec.Fields["value"].(runtime.Str)
+		pkg, _ := rec.Get("package").(runtime.Str)
+		name, _ := rec.Get("name").(runtime.Str)
+		value, _ := rec.Get("value").(runtime.Str)
 		if out[string(pkg)] == nil {
 			out[string(pkg)] = map[string]string{}
 		}

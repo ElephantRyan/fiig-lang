@@ -68,9 +68,9 @@ func TestCancelledContextFaultsImmediately(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	customer := Record{TypeName: "Customer", Fields: map[string]Value{
+	customer := NewRecord("Customer", nil, map[string]Value{
 		"id": customerID("c1"), "name": Str("Ada"), "email": emailAddress("ada@example.com"),
-	}}
+	})
 	_, fault := in.Call(ctx, "renameCustomer", map[string]Value{"customer": customer, "newName": Str("Grace")})
 	if fault == nil {
 		t.Fatal("got nil fault, want one for an already-cancelled context")

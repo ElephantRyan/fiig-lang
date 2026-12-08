@@ -341,7 +341,7 @@ func (r *StreamRunner) decide(ctx context.Context, d runtime.Delivery) Dispositi
 		arg = decoded
 		if r.route.Key != nil {
 			if rec, ok := decoded.(runtime.Record); ok {
-				element = fmt.Sprintf("%s %s (id %s)", r.route.Key.Name, keyText(rec.Fields[r.route.Key.Name]), d.ID)
+				element = fmt.Sprintf("%s %s (id %s)", r.route.Key.Name, keyText(rec.Get(r.route.Key.Name)), d.ID)
 			}
 		}
 	}

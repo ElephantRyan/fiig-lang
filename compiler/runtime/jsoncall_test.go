@@ -105,11 +105,11 @@ func TestJsonDecodeIntoAModel(t *testing.T) {
 		// 3.0 is an int (ADR 0062 §2), a keyword names a field (§7a), a
 		// `from json` field reads its member (§7b), a missing optional
 		// field is None, and an unknown member is ignored.
-		if page.Fields["limit"] != Int(3) || page.Fields["in"] != Str("inbox") || page.Fields["contentType"] != Str("text/csv") || page.Fields["next"] != (None{}) {
+		if page.Get("limit") != Int(3) || page.Get("in") != Str("inbox") || page.Get("contentType") != Str("text/csv") || page.Get("next") != (None{}) {
 			t.Errorf("%s: page = %s", name, page)
 		}
 		// A Map and a JsonValue keep the members' arrival order.
-		if got := page.Fields["tags"].String(); got != "[z: 1, a: 2]" {
+		if got := page.Get("tags").String(); got != "[z: 1, a: 2]" {
 			t.Errorf("tags = %s", got)
 		}
 		out := callJSON(t, in, "encodePage", map[string]Value{"page": page}).(Bytes)
@@ -231,7 +231,7 @@ func TestJsonEncodePretty(t *testing.T) {
 	if !r.Ok {
 		t.Fatal(r.Value)
 	}
-	r.Value.(Record).Fields["tags"] = Map{} // an empty object
+	r.Value = r.Value.(Record).With("tags", Map{}) // an empty object
 	out := callJSON(t, in, "prettyPage", map[string]Value{"page": r.Value}).(Bytes)
 	want := `{
   "limit": 3,

@@ -31,7 +31,7 @@ func rowUniverse(t *testing.T) (*types.Universe, types.Type) {
 }
 
 func parcelRow() Record {
-	return Record{Fields: map[string]Value{
+	return NewRecord("", nil, map[string]Value{
 		"id":      Str("p1"),
 		"weight":  Str("19.90"),
 		"grams":   Int(250),
@@ -40,7 +40,7 @@ func parcelRow() Record {
 		"state":   Bytes{B: []byte("sent")},
 		"fragile": Int(1),
 		"label":   Bytes{B: []byte{0xff, 0x00}},
-	}}
+	})
 }
 
 func TestReadRowFillsAModel(t *testing.T) {
@@ -50,23 +50,23 @@ func TestReadRowFillsAModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := v.(Record)
-	if rec.TypeName != "Parcel" || rec.Decl == nil {
+	if rec.TypeName() != "Parcel" || rec.Decl() == nil {
 		t.Fatalf("got %#v, want a Parcel", v)
 	}
-	if got := rec.Fields["weight"].(Decimal).String(); got != "19.90" {
+	if got := rec.Get("weight").(Decimal).String(); got != "19.90" {
 		t.Errorf("weight = %s, want 19.90 with its scale", got)
 	}
-	if got := rec.Fields["grams"]; got != Value(Float(250)) {
+	if got := rec.Get("grams"); got != Value(Float(250)) {
 		t.Errorf("grams = %v, want 250.0", got)
 	}
-	if got := rec.Fields["state"].(EnumValue).Variant; got != "Sent" {
+	if got := rec.Get("state").(EnumValue).Variant; got != "Sent" {
 		t.Errorf("state = %s, want Sent", got)
 	}
-	if got := rec.Fields["fragile"]; got != Value(Bool(true)) {
+	if got := rec.Get("fragile"); got != Value(Bool(true)) {
 		t.Errorf("fragile = %v", got)
 	}
-	if _, isNone := rec.Fields["note"].(None); !isNone {
-		t.Errorf("note = %v, want None", rec.Fields["note"])
+	if _, isNone := rec.Get("note").(None); !isNone {
+		t.Errorf("note = %v, want None", rec.Get("note"))
 	}
 }
 
@@ -89,7 +89,7 @@ func TestReadRowRefusals(t *testing.T) {
 	}
 	for _, tc := range cases {
 		row := parcelRow()
-		row.Fields[tc.col] = tc.v
+		row = row.With(tc.col, tc.v)
 		_, err := readRow(row, parcel, universeFields(u))
 		if err == nil || !strings.Contains(err.Error(), tc.fragment) {
 			t.Errorf("%s = %v: err = %v, want %q", tc.col, tc.v, err, tc.fragment)
@@ -100,23 +100,25 @@ func TestReadRowRefusals(t *testing.T) {
 func TestReadRowChecksColumnsBothWays(t *testing.T) {
 	u, parcel := rowUniverse(t)
 	missing := parcelRow()
-	delete(missing.Fields, "label")
+	fields := missing.Fields()
+	delete(fields, "label")
+	missing = NewRecord("", nil, fields)
 	if _, err := readRow(missing, parcel, universeFields(u)); err == nil || !strings.Contains(err.Error(), "Parcel.label has no column") {
 		t.Errorf("err = %v, want a missing column", err)
 	}
 	extra := parcelRow()
-	extra.Fields["key_hash"] = Str("x")
+	extra = extra.With("key_hash", Str("x"))
 	if _, err := readRow(extra, parcel, universeFields(u)); err == nil || !strings.Contains(err.Error(), `column "key_hash" has no field in Parcel`) {
 		t.Errorf("err = %v, want an extra column", err)
 	}
 }
 
 func TestReadRowOneColumn(t *testing.T) {
-	v, err := readRow(Record{Fields: map[string]Value{"COUNT(*)": Int(3)}}, types.Primitive{Name: "int"}, nil)
+	v, err := readRow(NewRecord("", nil, map[string]Value{"COUNT(*)": Int(3)}), types.Primitive{Name: "int"}, nil)
 	if err != nil || v != Value(Int(3)) {
 		t.Fatalf("got %v, %v", v, err)
 	}
-	_, err = readRow(Record{Fields: map[string]Value{"a": Int(1), "b": Int(2)}}, types.Primitive{Name: "int"}, nil)
+	_, err = readRow(NewRecord("", nil, map[string]Value{"a": Int(1), "b": Int(2)}), types.Primitive{Name: "int"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "returns 2 columns") {
 		t.Fatalf("err = %v, want two columns refused", err)
 	}
@@ -138,20 +140,20 @@ func TestReadRowMatchesIgnoringCaseAndUnderscores(t *testing.T) {
 		{"userid", "createdat", "score"},
 		{"userId", "createdAt", "score"},
 	} {
-		row := Record{Fields: map[string]Value{cols[0]: Str("u1"), cols[1]: Int(7), cols[2]: Int(9)}}
+		row := NewRecord("", nil, map[string]Value{cols[0]: Str("u1"), cols[1]: Int(7), cols[2]: Int(9)})
 		v, err := readRow(row, rating, universeFields(u))
 		if err != nil {
 			t.Fatalf("%v: %v", cols, err)
 		}
-		if got := v.(Record).Fields["userId"]; got != Value(Str("u1")) {
+		if got := v.(Record).Get("userId"); got != Value(Str("u1")) {
 			t.Errorf("%v: userId = %v", cols, got)
 		}
 	}
-	both := Record{Fields: map[string]Value{"user_id": Str("a"), "userid": Str("b"), "created_at": Int(1), "score": Int(1)}}
+	both := NewRecord("", nil, map[string]Value{"user_id": Str("a"), "userid": Str("b"), "created_at": Int(1), "score": Int(1)})
 	if _, err := readRow(both, rating, universeFields(u)); err == nil || !strings.Contains(err.Error(), `columns "user_id" and "userid" both fill Rating.userId`) {
 		t.Errorf("err = %v, want two columns for one field", err)
 	}
-	missing := Record{Fields: map[string]Value{"user_id": Str("a"), "score": Int(1)}}
+	missing := NewRecord("", nil, map[string]Value{"user_id": Str("a"), "score": Int(1)})
 	if _, err := readRow(missing, rating, universeFields(u)); err == nil || !strings.Contains(err.Error(), "Rating.createdAt has no column (looked for createdAt or created_at)") {
 		t.Errorf("err = %v, want the spellings looked for", err)
 	}
@@ -164,7 +166,7 @@ func TestAMissingOptionalColumnSaysSelectNull(t *testing.T) {
     via: string | None;
 }`)
 	d, _ := u.Lookup("Row")
-	row := Record{Fields: map[string]Value{"id": Str("r1")}}
+	row := NewRecord("", nil, map[string]Value{"id": Str("r1")})
 	_, err := readRow(row, types.Named{Name: "Row", Decl: d}, universeFields(u))
 	if err == nil || !strings.Contains(err.Error(), "select NULL AS via") {
 		t.Fatalf("err = %v, want the NULL AS hint", err)

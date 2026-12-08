@@ -55,7 +55,7 @@ func TestFactoryBuildsAWorkingProviderFromDeclarativeConfig(t *testing.T) {
 		t.Fatalf("Call: %v", fault)
 	}
 	rec, ok := v.(runtime.Record)
-	if !ok || rec.Fields["name"] != runtime.Str("Ada") {
+	if !ok || rec.Get("name") != runtime.Str("Ada") {
 		t.Fatalf("got %#v, want the row just inserted", v)
 	}
 }

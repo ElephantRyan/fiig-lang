@@ -27,7 +27,7 @@ func TestSortedForm(t *testing.T) {
 	checkClean(t, model, rule, ids)
 	in := newTestInterp(universeFromSource(t, model, rule, ids), nil)
 	parcel := func(id, kg, region string) Value {
-		return Record{TypeName: "Parcel", Fields: map[string]Value{"id": Str(id), "kilograms": dec(t, kg), "region": Str(region)}}
+		return NewRecord("Parcel", nil, map[string]Value{"id": Str(id), "kilograms": dec(t, kg), "region": Str(region)})
 	}
 	// b and c weigh the same (1.50 and 1.5), so stability keeps b first in
 	// both directions; the region sort keeps the weight order within west.
