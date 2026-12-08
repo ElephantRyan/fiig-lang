@@ -47,7 +47,7 @@ func numOf(e syntax.Expr, lane syntax.Lane, r *resolver) cnum {
 	}
 	value := compileValue(e, r)
 	return func(env *Env) (int64, *Fault) {
-		v, earlyReturn, fault := value(env.call.in, env.call.ctx, env)
+		v, earlyReturn, fault := value(env.call.in, &env.call.callCtx, env)
 		if fault != nil {
 			return 0, fault
 		}
@@ -70,7 +70,7 @@ func boolOf(e syntax.Expr, notBool string, r *resolver) cbool {
 	}
 	value := compileValue(e, r)
 	return func(env *Env) (bool, *Fault) {
-		v, earlyReturn, fault := value(env.call.in, env.call.ctx, env)
+		v, earlyReturn, fault := value(env.call.in, &env.call.callCtx, env)
 		if fault != nil {
 			return false, fault
 		}

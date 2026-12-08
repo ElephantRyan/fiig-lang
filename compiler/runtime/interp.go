@@ -114,7 +114,7 @@ const DefaultMaxCallDepth = 1000
 // callDepth is how many declaration calls deep ctx is.
 func callDepth(ctx context.Context) int {
 	if c, ok := ctx.Value(callKey{}).(*callInfo); ok {
-		return c.depth
+		return int(c.depth)
 	}
 	return 0
 }
@@ -223,11 +223,11 @@ func (in *Interp) callDeclValues(ctx context.Context, sc scope, displayName stri
 		return nil, Faultf("%q is not callable", displayName)
 	}
 	parent, _ := ctx.Value(callKey{}).(*callInfo)
-	depth := 1
+	depth := int32(1)
 	if parent != nil {
 		depth = parent.depth + 1
 	}
-	if limit := in.maxCallDepth(); depth > limit {
+	if limit := in.maxCallDepth(); int(depth) > limit {
 		// Stack fills in on the way out, one frame per caller, so the
 		// fault carries the whole chain from the entry point to here.
 		return nil, Faultf("call depth limit of %d exceeded calling %s", limit, displayName).withFrame(displayName)
@@ -244,33 +244,33 @@ func (in *Interp) callDeclValues(ctx context.Context, sc scope, displayName stri
 	}
 	// The frame's context layer carries both the depth and the scope, and
 	// its root scope is the body's (ADR 0115 §3, §5).
-	done := ctx.Done()
-	fr.callCtx = callCtx{Context: ctx, info: callInfo{sc: sc, depth: depth}, done: done}
+	fr.callCtx = callCtx{Context: ctx, info: callInfo{sc: sc, depth: depth}, done: ctx.Done()}
 	outer := ctx
 	ctx = &fr.callCtx
 	env := &fr.env
 	// ADR 0154 tier 1: a compiled body's locals are slots in the frame,
 	// and its numbers nums (ADR 0161 §2); newCallFrame set them up.
 	compiled := fr.body
-	var shared *atomic.Bool
-	var sharedDone <-chan struct{}
+	var shared *stopFlag
 	if parent != nil {
-		shared, sharedDone = parent.stop, parent.stopDone
+		shared = parent.stop
 	}
 	if compiled != nil {
-		// ADR 0161 §3-§4: the frame carries the Interp, the context and
-		// the stop flag, shared with the caller's when they watch the
-		// same cancellation.
+		// ADR 0161 §3-§4: the frame is what typed code reads, the stop
+		// flag shared with the caller's when they watch the same
+		// cancellation, and the arguments as passed in its own array.
 		var release func() bool
-		env.stop, release = watch(outer, done, sharedDone, shared, &fr.stopped)
+		fr.info.stop, release = watch(outer, shared)
 		if release != nil {
 			defer release()
 		}
-		fr.info.stop, fr.info.stopDone = env.stop, done
-		fr.state = frameState{in: in, ctx: ctx, done: done, args: args}
-		env.call = &fr.state
-	} else if shared != nil && sharedDone == done {
-		fr.info.stop, fr.info.stopDone = shared, done
+		fr.in = in
+		env.call = fr
+		if n := len(args); n > 0 && n <= frameArgs && &args[0] != &fr.args[0] {
+			copy(fr.args[:], args)
+		}
+	} else if shared != nil && shared.done == fr.done {
+		fr.info.stop = shared
 	}
 	for i, p := range params {
 		v := args[i]

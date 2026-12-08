@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"context"
-	"sync/atomic"
 
 	"fiig-lang/compiler/syntax"
 	"fiig-lang/compiler/types"
@@ -31,14 +30,14 @@ type scope struct {
 // callInfo is what a declaration call puts in its context: the scope its
 // body resolves names in, and its call depth (ADR 0054 §6), in one value
 // so a call adds one context layer rather than two (ADR 0115 §5). stop
-// is the flag its compiled code checks, and stopDone the Done it
-// watches, so a call under the same cancellation shares it (ADR 0161
-// §4).
+// is the flag its compiled code checks, which a call under the same
+// cancellation shares (ADR 0161 §4). forward marks a layer that answers
+// callKey as the context under it does (runUnder's).
 type callInfo struct {
-	sc       scope
-	depth    int
-	stop     *atomic.Bool
-	stopDone <-chan struct{}
+	sc      scope
+	stop    *stopFlag
+	depth   int32
+	forward bool
 }
 
 type callKey struct{}
@@ -47,6 +46,11 @@ type callKey struct{}
 // (ADR 0115 §3, §5): the context layer carrying its scope and depth, its
 // body's root scope, and room for its first arguments. Nothing holds a
 // frame past its call, since fiig has no closures.
+//
+// ADR 0161 §3: the frame is also what a compiled scope's typed code
+// reads besides its locals, through Env.call: the Interp, the context
+// (its callCtx), the stop flag (in its callInfo), and the arguments as
+// passed, whose boxed values a number parameter passed on reuses.
 type callFrame struct {
 	callCtx
 	env  Env
@@ -55,42 +59,83 @@ type callFrame struct {
 	// walked; its locals are env's slots (ADR 0154 tier 1) and nums (ADR
 	// 0161 §2).
 	body *cbody
-	// state and stopped are env's frame state and, when the call watches
-	// its context itself, its stop flag (ADR 0161 §3-§4).
-	state   frameState
-	stopped atomic.Bool
+	in   *Interp
 }
 
 const frameArgs = 4
 
-// Frames that hold their slots and nums, so a call's frame and its
-// locals are one allocation sized to the body (ADR 0154 tier 1, ADR 0161
-// §2), by whichever of the two it needs more of.
+// Frames that hold their slots, their nums, or both, so a call's frame
+// and its locals are one allocation sized to the body (ADR 0154 tier 1,
+// ADR 0161 §2). A frame with both is sized by whichever it needs more
+// of. nums come last, after every pointer, so the collector never scans
+// them.
 type (
 	frame1 struct {
 		callFrame
-		nums  [1]int64
 		store [1]binding
 	}
 	frame2 struct {
 		callFrame
-		nums  [2]int64
 		store [2]binding
 	}
 	frame4 struct {
 		callFrame
-		nums  [4]int64
 		store [4]binding
 	}
 	frame8 struct {
 		callFrame
-		nums  [8]int64
 		store [8]binding
 	}
 	frame16 struct {
 		callFrame
-		nums  [16]int64
 		store [16]binding
+	}
+	// walkFrame is a frame for a body the tree walk runs, which binds its
+	// parameters in its root scope's vars.
+	walkFrame struct {
+		callFrame
+		own    envVars
+		inline [frameArgs]binding
+	}
+	nums1 struct {
+		callFrame
+		nums [1]int64
+	}
+	nums2 struct {
+		callFrame
+		nums [2]int64
+	}
+	nums4 struct {
+		callFrame
+		nums [4]int64
+	}
+	nums8 struct {
+		callFrame
+		nums [8]int64
+	}
+	nums16 struct {
+		callFrame
+		nums [16]int64
+	}
+	both2 struct {
+		callFrame
+		store [2]binding
+		nums  [2]int64
+	}
+	both4 struct {
+		callFrame
+		store [4]binding
+		nums  [4]int64
+	}
+	both8 struct {
+		callFrame
+		store [8]binding
+		nums  [8]int64
+	}
+	both16 struct {
+		callFrame
+		store [16]binding
+		nums  [16]int64
 	}
 )
 
@@ -109,31 +154,22 @@ func (in *Interp) newCallFrame(decl syntax.Decl, n int) (*callFrame, []Value) {
 	}
 	var fr *callFrame
 	switch need := max(size, nums); {
+	case body == nil:
+		f := &walkFrame{}
+		f.own.list = f.inline[:0]
+		f.env.vars = &f.own
+		fr = &f.callFrame
 	case need == 0:
 		fr = &callFrame{}
-	case need <= 1:
-		f := &frame1{}
-		fr = &f.callFrame
-		fr.env.slots, fr.env.nums = f.store[:size], f.nums[:nums]
-	case need <= 2:
-		f := &frame2{}
-		fr = &f.callFrame
-		fr.env.slots, fr.env.nums = f.store[:size], f.nums[:nums]
-	case need <= 4:
-		f := &frame4{}
-		fr = &f.callFrame
-		fr.env.slots, fr.env.nums = f.store[:size], f.nums[:nums]
-	case need <= 8:
-		f := &frame8{}
-		fr = &f.callFrame
-		fr.env.slots, fr.env.nums = f.store[:size], f.nums[:nums]
-	case need <= 16:
-		f := &frame16{}
-		fr = &f.callFrame
-		fr.env.slots, fr.env.nums = f.store[:size], f.nums[:nums]
-	default:
+	case need > 16:
 		fr = &callFrame{}
 		fr.env.slots, fr.env.nums = make([]binding, size), make([]int64, nums)
+	case nums == 0:
+		fr = slotFrame(size)
+	case size == 0:
+		fr = numFrame(nums)
+	default:
+		fr = bothFrame(size, nums)
 	}
 	fr.body = body
 	if body != nil {
@@ -143,6 +179,77 @@ func (in *Interp) newCallFrame(decl syntax.Decl, n int) (*callFrame, []Value) {
 		return fr, fr.args[:n]
 	}
 	return fr, make([]Value, n)
+}
+
+// slotFrame is a frame for size slots and no nums, 1 to 16.
+func slotFrame(size int) *callFrame {
+	switch {
+	case size <= 1:
+		f := &frame1{}
+		f.env.slots = f.store[:size]
+		return &f.callFrame
+	case size <= 2:
+		f := &frame2{}
+		f.env.slots = f.store[:size]
+		return &f.callFrame
+	case size <= 4:
+		f := &frame4{}
+		f.env.slots = f.store[:size]
+		return &f.callFrame
+	case size <= 8:
+		f := &frame8{}
+		f.env.slots = f.store[:size]
+		return &f.callFrame
+	}
+	f := &frame16{}
+	f.env.slots = f.store[:size]
+	return &f.callFrame
+}
+
+// numFrame is a frame for nums and no slots, 1 to 16.
+func numFrame(nums int) *callFrame {
+	switch {
+	case nums <= 1:
+		f := &nums1{}
+		f.env.nums = f.nums[:nums]
+		return &f.callFrame
+	case nums <= 2:
+		f := &nums2{}
+		f.env.nums = f.nums[:nums]
+		return &f.callFrame
+	case nums <= 4:
+		f := &nums4{}
+		f.env.nums = f.nums[:nums]
+		return &f.callFrame
+	case nums <= 8:
+		f := &nums8{}
+		f.env.nums = f.nums[:nums]
+		return &f.callFrame
+	}
+	f := &nums16{}
+	f.env.nums = f.nums[:nums]
+	return &f.callFrame
+}
+
+// bothFrame is a frame for size slots and nums, the larger 1 to 16.
+func bothFrame(size, nums int) *callFrame {
+	switch need := max(size, nums); {
+	case need <= 2:
+		f := &both2{}
+		f.env.slots, f.env.nums = f.store[:size], f.nums[:nums]
+		return &f.callFrame
+	case need <= 4:
+		f := &both4{}
+		f.env.slots, f.env.nums = f.store[:size], f.nums[:nums]
+		return &f.callFrame
+	case need <= 8:
+		f := &both8{}
+		f.env.slots, f.env.nums = f.store[:size], f.nums[:nums]
+		return &f.callFrame
+	}
+	f := &both16{}
+	f.env.slots, f.env.nums = f.store[:size], f.nums[:nums]
+	return &f.callFrame
 }
 
 // callCtx is a call's context layer: it answers callKey with its own
@@ -159,7 +266,7 @@ type callCtx struct {
 func (c *callCtx) Done() <-chan struct{} { return c.done }
 
 func (c *callCtx) Value(key any) any {
-	if _, ok := key.(callKey); ok {
+	if _, ok := key.(callKey); ok && !c.info.forward {
 		return &c.info
 	}
 	return c.Context.Value(key)
@@ -167,7 +274,7 @@ func (c *callCtx) Value(key any) any {
 
 // withScope is ctx with s active, at ctx's call depth.
 func withScope(ctx context.Context, s scope) context.Context {
-	return context.WithValue(ctx, callKey{}, &callInfo{sc: s, depth: callDepth(ctx)})
+	return context.WithValue(ctx, callKey{}, &callInfo{sc: s, depth: int32(callDepth(ctx))})
 }
 
 // scope returns ctx's active scope, falling back to this Interp's own

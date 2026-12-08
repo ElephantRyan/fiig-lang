@@ -70,9 +70,9 @@ type cbody struct {
 // run is evalBlock. Each statement first checks the stop flag (ADR 0161
 // §4).
 func (b *cblock) run(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
-	stop := env.stop
+	stop := env.call.info.stop
 	for _, s := range b.stmts {
-		if stop.Load() {
+		if stop.set.Load() {
 			return nil, false, env.cancelled()
 		}
 		val, returned, fault := s(in, ctx, env)
@@ -106,7 +106,8 @@ func (in *Interp) compiledBody(params []syntax.Param, body *syntax.Block) *cbody
 	locals := make([]rlocal, len(params))
 	for i, p := range params {
 		locals[i] = r.declare(p.Start, p.Name, false)
-		if inNums(locals[i].lane) {
+		// A frame holds as many arguments as passed, for this.
+		if inNums(locals[i].lane) && len(params) <= frameArgs {
 			r.params = append(r.params, i)
 		}
 	}
@@ -377,9 +378,10 @@ func compileWhile(s *syntax.WhileStmt, r *resolver) cstmt {
 		if body.names != nil {
 			bodyEnv = env.scratch(body.names)
 		}
+		stop := env.call.info.stop
 		for {
 			// ADR 0059 §4, read as a flag (ADR 0161 §4).
-			if env.stop.Load() {
+			if stop.set.Load() {
 				return nil, false, env.cancelled()
 			}
 			ok, fault := cond(env)
@@ -423,8 +425,9 @@ func compileFor(s *syntax.ForStmt, r *resolver) cstmt {
 	// (ADR 0065 §7, ADR 0148), with `_` left unbound.
 	pairs := func(in *Interp, ctx context.Context, env *Env, entries []pair) (Value, bool, *Fault) {
 		bodyEnv := env.scratch(names)
+		stop := env.call.info.stop
 		for _, en := range entries {
-			if bodyEnv.stop.Load() {
+			if stop.set.Load() {
 				return nil, false, bodyEnv.cancelled()
 			}
 			bodyEnv.reset()
@@ -464,9 +467,10 @@ func compileFor(s *syntax.ForStmt, r *resolver) cstmt {
 		}
 		// One scope for the variable and the body, emptied each iteration.
 		bodyEnv := env.scratch(names)
+		stop := env.call.info.stop
 		for i := range count {
 			// ADR 0059 §4, read as a flag (ADR 0161 §4).
-			if bodyEnv.stop.Load() {
+			if stop.set.Load() {
 				return nil, false, bodyEnv.cancelled()
 			}
 			bodyEnv.reset()

@@ -37,11 +37,14 @@ import (
 // ADR 0161 §2-§4: a compiled call's int, float and bool locals live in
 // nums, unboxed, rather than in slots, and every compiled scope carries
 // what typed code reads besides its locals: the stop flag its loops check,
-// and the call's Interp and context.
+// and the call's Interp and context. A compiled call's root scope has no
+// vars of its own, so they are kept beside the scopes that use them,
+// which keeps a call's frame small.
 type Env struct {
-	vars []binding
-	// index is vars by name, built once vars passes envIndexed.
-	index  map[string]int
+	// vars are the bindings the tree walk makes in this scope, nil for a
+	// compiled call's root scope until something binds a name there that
+	// the resolver gave no slot.
+	vars   *envVars
 	parent *Env
 	// spare is the child scope scratch hands out, kept for reuse.
 	spare *Env
@@ -52,66 +55,61 @@ type Env struct {
 	// nums are the call's locals in a number lane, shared as slots are:
 	// an int as itself, a float by its bits, a bool as 0 or 1.
 	nums []int64
-	// stop is set once the context compiled code runs under is done.
-	stop *atomic.Bool
-	// call is what typed code needs to run a node that isn't typed.
-	call *frameState
+	// call is the frame compiled code runs in: what typed code reads
+	// besides its locals (ADR 0161 §3).
+	call *callFrame
 }
 
-// frameState is the Interp compiled code runs on and the context it runs
-// under, for typed code, which takes only the Env, to hand a node that
-// isn't typed (ADR 0161 §3). done is ctx's Done, the channel stop watches.
-type frameState struct {
-	in   *Interp
-	ctx  context.Context
+// A stopFlag is set once the context it watches, whose Done is done, is
+// (ADR 0161 §4).
+type stopFlag struct {
+	set  atomic.Bool
 	done <-chan struct{}
-	// args are the call's arguments, by parameter, as passed: a number
-	// parameter's boxed value, which passing it on reuses.
-	args []Value
 }
 
 // neverStop is the stop flag of code whose context can't be cancelled:
 // nothing sets it.
-var neverStop atomic.Bool
+var neverStop stopFlag
 
-// watch is the stop flag for compiled code running under ctx, whose Done
-// is done (ADR 0161 §4): shared, when ctx's cancellation is the one
-// shared already watches; nothing to watch, when ctx can't be cancelled;
-// otherwise own (or a new flag, when own is nil), which
-// context.AfterFunc sets once ctx is done. release
-// ends the watch, and is nil when there is none to end.
-func watch(ctx context.Context, done, sharedDone <-chan struct{}, shared, own *atomic.Bool) (stop *atomic.Bool, release func() bool) {
+// watch is the stop flag for compiled code running under ctx: shared,
+// when ctx's cancellation is the one shared already watches; nothing to
+// watch, when ctx can't be cancelled; otherwise a new flag, which
+// context.AfterFunc sets once ctx is done. release ends the watch, and is
+// nil when there is none to end.
+func watch(ctx context.Context, shared *stopFlag) (stop *stopFlag, release func() bool) {
+	done := ctx.Done()
 	switch {
 	case done == nil:
 		return &neverStop, nil
-	case shared != nil && done == sharedDone:
+	case shared != nil && shared.done == done:
 		return shared, nil
 	}
-	if own == nil {
-		own = new(atomic.Bool)
-	}
-	return own, context.AfterFunc(ctx, func() { own.Store(true) })
+	own := &stopFlag{done: done}
+	return own, context.AfterFunc(ctx, func() { own.set.Store(true) })
 }
 
-// runUnder readies e, a scope of compiled code, to run under ctx on in:
-// its frame state, and its stop flag, shared with the code around it when
-// ctx's cancellation is the same. release ends the watch, if one began.
+// runUnder readies e, a scope of compiled code, to run under ctx rather
+// than its call's own context: in a frame of its own, whose context layer
+// answers every key as ctx does, with around's Interp and arguments (or
+// in, and none), and a stop flag shared with around's when ctx's
+// cancellation is the same. release ends the watch, if one began.
 func (e *Env) runUnder(in *Interp, ctx context.Context, around *Env) (release func() bool) {
-	done := ctx.Done()
-	e.call = &frameState{in: in, ctx: ctx, done: done}
-	var shared *atomic.Bool
-	var sharedDone <-chan struct{}
+	fr := &callFrame{callCtx: callCtx{Context: ctx, info: callInfo{forward: true}, done: ctx.Done()}, in: in}
+	var shared *stopFlag
 	if around != nil {
-		shared, sharedDone = around.stop, around.call.done
-		e.call.args = around.call.args
+		fr.in, fr.args = around.call.in, around.call.args
+		shared = around.call.info.stop
+	} else if c, ok := ctx.Value(callKey{}).(*callInfo); ok {
+		shared = c.stop
 	}
-	e.stop, release = watch(ctx, done, sharedDone, shared, nil)
+	fr.info.stop, release = watch(ctx, shared)
+	e.call = fr
 	return release
 }
 
 // cancelled is the fault for compiled code that found its stop flag set.
 func (e *Env) cancelled() *Fault {
-	return Faultf("cancelled: %v", e.call.ctx.Err())
+	return Faultf("cancelled: %v", e.call.Err())
 }
 
 // binding is one name in a scope. reassignable marks one declared with a
@@ -237,18 +235,27 @@ const (
 	envIndexed = 16
 )
 
+// envVars is a scope's own bindings, searched from the newest, and an
+// index of them by name once they pass envIndexed.
+type envVars struct {
+	list  []binding
+	index map[string]int
+}
+
 // inlineEnv is an Env and room for its first bindings, allocated together.
-// A call's root scope doesn't use it: its locals are slots (ADR 0154 tier
-// 1), so the frame holds a bare Env.
+// A compiled call's root scope doesn't use it: its locals are slots (ADR
+// 0154 tier 1), so the frame holds a bare Env.
 type inlineEnv struct {
 	Env
+	own    envVars
 	inline [envInline]binding
 }
 
 // NewEnv creates a fresh root scope.
 func NewEnv() *Env {
 	e := &inlineEnv{}
-	e.vars = e.inline[:0]
+	e.own.list = e.inline[:0]
+	e.vars = &e.own
 	return &e.Env
 }
 
@@ -257,7 +264,8 @@ func NewEnv() *Env {
 func (e *Env) Child() *Env {
 	c := &inlineEnv{}
 	c.parent = e
-	c.vars = c.inline[:0]
+	c.own.list = c.inline[:0]
+	c.vars = &c.own
 	return &c.Env
 }
 
@@ -265,14 +273,16 @@ func (e *Env) Child() *Env {
 // binding names: the same one each time, emptied (ADR 0115 §3). A scope's
 // nested blocks run one after another, never two at once, and nothing
 // outlives its block: fiig has no closures, and compiled code runs only in
-// a call's own frame, which no other goroutine runs in.
+// a call's own frame, which no other goroutine runs in. It binds in
+// slots, so it has no vars until the tree walk binds a name in it that
+// the resolver gave no slot.
 func (e *Env) scratch(names *scopeNames) *Env {
 	c := e.spare
 	if c == nil {
-		c = e.Child()
+		c = &Env{parent: e}
 		e.spare = c
 	}
-	c.slots, c.names, c.nums, c.stop, c.call = e.slots, names, e.nums, e.stop, e.call
+	c.slots, c.names, c.nums, c.call = e.slots, names, e.nums, e.call
 	c.reset()
 	return c
 }
@@ -284,10 +294,10 @@ func (e *Env) scratch(names *scopeNames) *Env {
 // in nums is never read before it is bound (the checker's scopes), so
 // it is left as it is.
 func (e *Env) reset() {
-	if len(e.vars) > 0 {
-		clear(e.vars)
-		e.vars = e.vars[:0]
-		e.index = nil
+	if v := e.vars; v != nil && len(v.list) > 0 {
+		clear(v.list)
+		v.list = v.list[:0]
+		v.index = nil
 	}
 	if e.names != nil {
 		for j, i := range e.names.slots {
@@ -336,7 +346,7 @@ func (e *Env) own(name string) *binding {
 		}
 	}
 	if i := e.find(name); i >= 0 {
-		return &e.vars[i]
+		return &e.vars.list[i]
 	}
 	return nil
 }
@@ -375,14 +385,18 @@ func (e *Env) numLocal(name string) (*Env, int) {
 
 // find is name's position in e's own vars, or -1.
 func (e *Env) find(name string) int {
-	if e.index != nil {
-		if i, ok := e.index[name]; ok {
+	v := e.vars
+	if v == nil {
+		return -1
+	}
+	if v.index != nil {
+		if i, ok := v.index[name]; ok {
 			return i
 		}
 		return -1
 	}
-	for i := len(e.vars) - 1; i >= 0; i-- {
-		if e.vars[i].name == name {
+	for i := len(v.list) - 1; i >= 0; i-- {
+		if v.list[i].name == name {
 			return i
 		}
 	}
@@ -434,16 +448,20 @@ func (e *Env) put(b binding) {
 		}
 	}
 	if i := e.find(name); i >= 0 {
-		e.vars[i] = b
+		e.vars.list[i] = b
 		return
 	}
-	e.vars = append(e.vars, b)
-	if e.index != nil {
-		e.index[name] = len(e.vars) - 1
-	} else if len(e.vars) > envIndexed {
-		e.index = make(map[string]int, 2*len(e.vars))
-		for i, b := range e.vars {
-			e.index[b.name] = i
+	if e.vars == nil {
+		e.vars = &envVars{}
+	}
+	v := e.vars
+	v.list = append(v.list, b)
+	if v.index != nil {
+		v.index[name] = len(v.list) - 1
+	} else if len(v.list) > envIndexed {
+		v.index = make(map[string]int, 2*len(v.list))
+		for i, b := range v.list {
+			v.index[b.name] = i
 		}
 	}
 }
@@ -480,9 +498,11 @@ func (e *Env) snapshot() envSnapshot {
 				}
 			}
 		}
-		for _, b := range cur.vars {
-			if b.reassignable {
-				vars = append(vars, b)
+		if cur.vars != nil {
+			for _, b := range cur.vars.list {
+				if b.reassignable {
+					vars = append(vars, b)
+				}
 			}
 		}
 		if len(vars) > 0 {
