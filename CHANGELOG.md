@@ -129,6 +129,8 @@ so a program migrates once per release, and each is listed under
   to the function it calls, and gets one back, without boxing it, so a
   call-heavy loop allocates 46% less and runs 9% faster. No workload is
   slower or allocates more. Nothing in a program changes.
+  The old code that worked out at run time whether a local held a number
+  is gone, and with it a sixth of every local's slot.
 - **A record holds its fields in slots, not a map** (ADR 0162). A model's
   values share one list of field names and keep only their values, and
   constructing one no longer builds a map of its arguments. Building and

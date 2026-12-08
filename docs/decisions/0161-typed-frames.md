@@ -337,3 +337,31 @@ each was an int above the boxed-int cache, boxed to pass or to return),
 unchanged. No workload is slower or allocates more; `bytes`, `while` and
 `floats` allocate 3 bytes more a run, their one call's frame holding
 `ret`.
+
+### Step 4: run-time lane detection goes (2026-12-08)
+
+- **`binding` holds only a `Value`.** Its `n`, `isInt` and `isFloat`
+  went, and with them `setLane`. A number local of a checked tree is in
+  `nums` (step 2), so a slot never holds a raw number. A slot is 40 bytes,
+  down from 48.
+- **The `cint` path went**: `compileInt`, `intLeaf`, `intBinary`,
+  `floatMark`, `cintOf` and the helpers that told an int, a float and
+  anything else apart at run time, about 450 lines. What reached it was
+  arithmetic and comparisons the checker typed as values (`+` on text,
+  `==` on a record, decimal arithmetic) and trees the checker never saw.
+  Both now compile each operand as a value and call `applyBinary`, which
+  is what the tree walk does. `~`, `math.*Wrapping` and a bytes literal's
+  int segment do the same, except that a segment in the int lane is
+  typed.
+- **A tree with no lanes still runs**, as open question 2 settled, with
+  every number boxed.
+
+Results, `.github/perf-compare.sh` against ADR 0162's branch
+(`record-slots` e09843a), ten interleaved runs: `records` -18% (the
+smaller slot) and `forms` -4%. The rest is unchanged, and allocations are
+unchanged everywhere. `while` measures 8% slower, which is code layout.
+The A/B of the two test binaries reproduces it (136 against 147 ms, three
+times each), and every function in its loop, all of them unchanged by
+this step, sits 32 bytes off where it was against a 64-byte boundary. The
+same code measured 136 ms built as one commit and 145 built as another
+(ADR 0162's results). The gate's 10% holds.
