@@ -237,3 +237,75 @@ run alternately outside the script put `bytes` 1% faster on step 1,
 layout, not as cost; step 2's own measurement will show whether it
 persists.
 
+### Step 2: nums, typed closures, the stop flag (2026-12-08)
+
+Built as §2-§4 say, with these choices and one change:
+
+- **The frame is the call's `callFrame`.** Every compiled scope's `Env`
+  points at it (`Env.call`), and typed code finds there the `*Interp`,
+  the context (the frame's own context layer) and the stop flag (in its
+  `callInfo`, where a callee finds it too). A `transaction` block, a
+  `concurrent` body and a test body run under a context of their own, so
+  each gets a small frame whose context layer answers every key as that
+  context does.
+- **Typed code** is `compile_typed.go`: `func(env *Env) (int64, *Fault)`
+  for the int and float lanes, `func(env *Env) (bool, *Fault)` for the
+  bool lane. Constants, locals, arithmetic, bit operations, unary minus,
+  comparisons of two numbers or two bools, `!`, `&&`, `||` and
+  `math.*Wrapping` are typed; anything else is compiled as before and
+  unboxed at the edge. A `?` that returns early inside typed code comes
+  back as a `Fault` marked `early`, carrying the value, which turns back
+  into an early return where typed code meets code that isn't. Every
+  fault message is the tree walk's, which the differential test checks.
+- **A statement that writes a number local is typed too**, and a loop
+  whose body is only those runs them without a statement closure apiece,
+  checking the flag once an iteration rather than once a statement.
+- **A number parameter passed on reuses the boxed value it was passed**,
+  from the frame's argument array, so passing an int above the boxed-int
+  cache on to another call doesn't box it again. Step 3 makes this moot
+  for calls between compiled declarations.
+- **The stop flag** is a `stopFlag`: the flag and the `Done` channel it
+  watches. A call shares its caller's when its context's `Done` is the
+  same, so one `context.AfterFunc` serves a request's whole call tree.
+- **Changed from §4: a `concurrent` body watches its own context**, not
+  the caller's flag. `concurrent` gives its bodies a context it cancels
+  when one faults, which the caller's flag never hears of, so
+  a body sharing it would not stop. A body with a cancellable context
+  registers one `AfterFunc`; a call inside it shares that.
+- **Frames got no larger.** Adding `nums`, the flag and the frame pointer
+  first grew a call's frame from the 288-byte size class to 416, and
+  `calls` ran 9% slower, almost all of it in the collector. Three changes
+  took that back and more: a frame holds slots, nums or both, sized to
+  what its body needs; a compiled scope's tree-walk bindings sit behind a
+  pointer, kept inline only in the scopes the tree walk makes; and the
+  scratch scope a compiled block runs in is a bare `Env`, 96 bytes rather
+  than 288, since it binds through its slots.
+
+Results, `.github/perf-compare.sh e493852`, ten interleaved runs on the
+Ryzen 9 7950X:
+
+| Workload | Step 1 | Step 2 | Change | B/op | allocs/op |
+|---|---|---|---|---|---|
+| bytes | 19.0 ms | 9.35 ms | -51% | -23% | = |
+| build | 1.25 ms | 1.19 ms | -5% | = | = |
+| records | 4.12 ms | 3.82 ms | ~ | = | = |
+| murmur2 | 14.7 ms | 10.6 ms | -28% | -28% | -56% |
+| calls | 34.9 ms | 30.5 ms | -12% | -11% | = |
+| parse | 7.37 ms | 7.39 ms | ~ | = | = |
+| while | 285 ms | 139 ms | -51% | -28% | = |
+| json | 51.1 µs | 50.2 µs | ~ | = | = |
+| floats | 27.2 ms | 17.8 ms | -35% | -22% | = |
+| enums | 33.5 ms | 25.4 ms | -24% | -33% | = |
+| forms | 3.32 ms | 3.46 ms | ~ | = | = |
+
+Geomean -22%. A `while` iteration is 13.9 ns, from 28.5. With an
+hour's deadline on the context, as a request has, it is 16 ns, from 45:
+before, every statement `select`ed on `Done`.
+
+ADR 0154's 10 ns target is not reached. The spike's 9.8 ns, rerun the
+same day on the same machine, is 10 to 11. The step 2 loop runs the same
+closures the spike does, and its profile has the same shape, all of it
+in them; what makes up the other 3 to 4 ns wasn't found. Step 3 doesn't
+touch the loop. Fusing a leaf into its operator (§ Alternatives) is the
+lever left, worth about a nanosecond in the spike.
+
