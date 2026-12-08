@@ -209,7 +209,7 @@ func (p *cpattern) match(v Value, env *Env) bool {
 		case inNums(seg.local.lane):
 			env.nums[seg.local.at] = pv.n
 		case pv.isInt:
-			env.slots[seg.local.at] = binding{name: seg.name, n: pv.n, isInt: true}
+			env.slots[seg.local.at] = binding{name: seg.name, v: intValue(pv.n)}
 		default:
 			env.slots[seg.local.at] = binding{name: seg.name, v: pv.v}
 		}

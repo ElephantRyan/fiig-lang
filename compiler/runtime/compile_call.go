@@ -473,19 +473,21 @@ func compileWrapping(e *syntax.CallExpr, member string, r *resolver) cexpr {
 	if a, b := e.Args[0].Name, e.Args[1].Name; (a != "" && a != "a") || (b != "" && b != "b") {
 		return nil
 	}
-	left, right := compileInt(e.Args[0].Value, r), compileInt(e.Args[1].Value, r)
+	left, right := compileExpr(e.Args[0].Value, r), compileExpr(e.Args[1].Value, r)
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
-		ln, lv, earlyReturn, fault := left(in, ctx, env)
+		lv, earlyReturn, fault := left(in, ctx, env)
 		if fault != nil || earlyReturn {
 			return lv, earlyReturn, fault
 		}
-		rn, rv, earlyReturn, fault := right(in, ctx, env)
+		rv, earlyReturn, fault := right(in, ctx, env)
 		if fault != nil || earlyReturn {
 			return rv, earlyReturn, fault
 		}
-		if lv != nil || rv != nil {
-			return nil, false, Faultf("math.%s takes two ints, not %s and %s", member, boxed(ln, lv), boxed(rn, rv))
+		ln, lok := lv.(Int)
+		rn, rok := rv.(Int)
+		if !lok || !rok {
+			return nil, false, Faultf("math.%s takes two ints, not %s and %s", member, lv, rv)
 		}
-		return intValue(wrapping(op, ln, rn)), false, nil
+		return intValue(wrapping(op, int64(ln), int64(rn))), false, nil
 	}
 }

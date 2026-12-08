@@ -523,19 +523,3 @@ func boxBool(c cbool) cexpr {
 		return Bool(b), false, nil
 	}
 }
-
-// cintOf is a typed number as a cint gives one.
-func cintOf(c cnum, lane syntax.Lane) cint {
-	var mark Value
-	if lane == syntax.LaneFloat {
-		mark = floatMark
-	}
-	return func(in *Interp, ctx context.Context, env *Env) (int64, Value, bool, *Fault) {
-		n, f := c(env)
-		if f != nil {
-			v, earlyReturn, f := untyped(f)
-			return 0, v, earlyReturn, f
-		}
-		return n, mark, false, nil
-	}
-}

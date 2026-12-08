@@ -3,7 +3,6 @@ package runtime
 import (
 	"context"
 	"fmt"
-	"math"
 	"os"
 	"sync/atomic"
 
@@ -113,46 +112,20 @@ func (e *Env) cancelled() *Fault {
 }
 
 // binding is one name in a scope. reassignable marks one declared with a
-// type (ADR 0053). Compiled code stores an int unboxed, in n with isInt
-// set and v nil, so arithmetic on locals never boxes (ADR 0115 §3), and a
-// float the same way, its bits in n with isFloat set (ADR 0154 tier 2).
+// type (ADR 0053). A local the checker knows is a number isn't one: it is
+// in its frame's nums (ADR 0161 §2).
 type binding struct {
 	name         string
 	v            Value
-	n            int64
-	isInt        bool
-	isFloat      bool
 	reassignable bool
 }
 
-// value is b's value, boxed if it is held as an int or a float.
-func (b *binding) value() Value {
-	if b.isInt {
-		return intValue(b.n)
-	}
-	if b.isFloat {
-		return Float(math.Float64frombits(uint64(b.n)))
-	}
-	return b.v
-}
-
-// setLane stores what a cint produced: an int or a float unboxed, or v.
-func (b *binding) setLane(n int64, v Value) {
-	switch v.(type) {
-	case nil:
-		b.v, b.n, b.isInt, b.isFloat = nil, n, true, false
-	case floatMarkValue:
-		b.v, b.n, b.isInt, b.isFloat = nil, n, false, true
-	default:
-		b.v, b.n, b.isInt, b.isFloat = v, 0, false, false
-	}
-}
+// value is b's value.
+func (b *binding) value() Value { return b.v }
 
 // bound is whether b holds a value: a slot is empty until its name is
 // bound, and emptied again when its scope is entered again.
-func (b *binding) bound() bool {
-	return b.v != nil || b.isInt || b.isFloat
-}
+func (b *binding) bound() bool { return b.v != nil }
 
 // scopeNames is the names a compiled scope binds: each one's lane and its
 // index, in the call's slots or, for a number lane, in its nums (ADR 0161
@@ -314,7 +287,7 @@ func (e *Env) reset() {
 // enough to inline, so a bound slot costs no call.
 func (e *Env) local(i int, name string) *binding {
 	if uint(i) < uint(len(e.slots)) {
-		if b := &e.slots[i]; b.v != nil || b.isInt || b.isFloat {
+		if b := &e.slots[i]; b.v != nil {
 			return b
 		}
 	}
@@ -541,6 +514,6 @@ func (e *Env) Reassign(name string, v Value) bool {
 	if b == nil || !b.reassignable {
 		return false
 	}
-	b.setLane(0, v)
+	b.v = v
 	return true
 }
