@@ -117,18 +117,18 @@ so a program migrates once per release, and each is listed under
   with 7% more requests a second, for a heap of about 50 MB where it was
   15. `GOGC` or `GOMEMLIMIT` set by the operator still decides.
 - **Ints, floats and bools run unboxed, in code typed by the checker**
-  (ADR 0161 steps 2 and 3). A local the checker knows is an `int`, a `float` or
-  a `bool` lives in the call's frame as a raw number, and arithmetic and
-  comparisons on them run in closures that know their types rather than
-  asking each value what it holds. A loop checks for cancellation by
-  reading a flag rather than its context, still on every iteration. On the
-  benchmark workloads: a `while` iteration from 28 ns to 14 (from 45 ns to
-  16 when the call has a deadline, as a request's does), reading bytes
-  from 18 to 9 ns each, float arithmetic a third faster, and murmur2 a
-  quarter faster with 56% fewer allocations. A call passes such a number
+  (ADR 0161 steps 2 and 3). A local the checker knows is an `int`, a
+  `float` or a `bool` lives in the call's frame as a raw number, and
+  arithmetic and comparisons on them run in closures that know their
+  types rather than asking each value what it holds. A loop checks for
+  cancellation by reading a flag rather than its context, still on every
+  iteration. On the benchmark workloads: a `while` iteration from 28 ns
+  to 14 (from 45 ns to 16 when the call has a deadline, as a request's
+  does), reading bytes from 18 to 9 ns each, float arithmetic a third
+  faster, and murmur2 a quarter faster with 56% fewer allocations. A call passes such a number
   to the function it calls, and gets one back, without boxing it, so a
-  call-heavy loop allocates 46% less and runs 9% faster (ADR 0161 step 3).
-  No workload is slower or allocates more. Nothing in a program changes.
+  call-heavy loop allocates 46% less and runs 9% faster. No workload is
+  slower or allocates more. Nothing in a program changes.
 
 ## v0.1.0-alpha.4.2.1 (2026-12-03)
 
