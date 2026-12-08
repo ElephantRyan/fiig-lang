@@ -309,3 +309,31 @@ in them; what makes up the other 3 to 4 ns wasn't found. Step 3 doesn't
 touch the loop. Fusing a leaf into its operator (§ Alternatives) is the
 lever left, worth about a nanosecond in the spike.
 
+
+### Step 3: calls pass lanes (2026-12-08)
+
+- **A call to a declaration by its bare name** (`declSite`,
+  `compile_call.go`) computes an argument in a number lane typed and,
+  when the callee's parameter is in the same lane, writes it into the
+  callee's `nums` itself; the argument array holds `passedInNums` in its
+  place, which binding skips and a read of the parameter as a value
+  boxes from `nums`. Any other argument is passed as before.
+- **A `return` of a number lane** leaves the number in the frame
+  (`callFrame.ret`, room the `*Interp` gave up by moving to the compiled
+  body) and returns `numReturn`, naming its lane. A caller in a number
+  lane reads it unboxed; `callDeclValues`, which every other caller goes
+  through, boxes it, so nothing outside compiled code sees it. A
+  `return` in a `concurrent` or `retry` body gives the body's value, and
+  one in a `transaction` block runs in the block's own frame, so those
+  still box.
+- Qualified calls (`alias.f(x)`, a capability's operation) still pass
+  values. They go through the tree walk's argument placing, and none is
+  on a workload's hot path.
+
+Results, `.github/perf-compare.sh 78d8e82` (step 2), ten interleaved
+runs: `calls` -9% with 46% fewer allocations (368,933 to 200,005 a run:
+each was an int above the boxed-int cache, boxed to pass or to return),
+`parse` -5%, `while` -1%, `murmur2` 9% fewer allocations, the rest
+unchanged. No workload is slower or allocates more; `bytes`, `while` and
+`floats` allocate 3 bytes more a run, their one call's frame holding
+`ret`.
