@@ -129,6 +129,14 @@ so a program migrates once per release, and each is listed under
   to the function it calls, and gets one back, without boxing it, so a
   call-heavy loop allocates 46% less and runs 9% faster. No workload is
   slower or allocates more. Nothing in a program changes.
+- **A record holds its fields in slots, not a map** (ADR 0162). A model's
+  values share one list of field names and keep only their values, and
+  constructing one no longer builds a map of its arguments. Building and
+  reading records is three times as fast with a tenth of the memory, JSON
+  is 11% faster, and an HTTP request served by fiig code takes 20% less
+  time and 24% less memory (16.3 KB to 12.4 KB). Nothing in a program
+  changes. In Go, `runtime.Record`'s fields are now methods (`TypeName()`,
+  `Field`, `Get`, `With`, …), and a record is built with `NewRecord`.
 
 ## v0.1.0-alpha.4.2.1 (2026-12-03)
 
