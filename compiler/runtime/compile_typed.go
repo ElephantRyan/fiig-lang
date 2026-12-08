@@ -47,7 +47,7 @@ func numOf(e syntax.Expr, lane syntax.Lane, r *resolver) cnum {
 	}
 	value := compileValue(e, r)
 	return func(env *Env) (int64, *Fault) {
-		v, earlyReturn, fault := value(env.call.in, &env.call.callCtx, env)
+		v, earlyReturn, fault := value(env.call.body.in, &env.call.callCtx, env)
 		if fault != nil {
 			return 0, fault
 		}
@@ -70,7 +70,7 @@ func boolOf(e syntax.Expr, notBool string, r *resolver) cbool {
 	}
 	value := compileValue(e, r)
 	return func(env *Env) (bool, *Fault) {
-		v, earlyReturn, fault := value(env.call.in, &env.call.callCtx, env)
+		v, earlyReturn, fault := value(env.call.body.in, &env.call.callCtx, env)
 		if fault != nil {
 			return false, fault
 		}
@@ -171,7 +171,12 @@ func typedNum(e syntax.Expr, lane syntax.Lane, r *resolver) cnum {
 			return ^n, f
 		}
 	case *syntax.CallExpr:
-		return typedWrapping(e, lane, r)
+		if c := typedWrapping(e, lane, r); c != nil {
+			return c
+		}
+		if site := declSiteOf(e, r); site != nil {
+			return site.num(lane)
+		}
 	}
 	return nil
 }
@@ -380,6 +385,14 @@ func typedBool(e syntax.Expr, r *resolver) cbool {
 		}
 	case *syntax.BinaryExpr:
 		return typedCompare(e, r)
+	case *syntax.CallExpr:
+		if site := declSiteOf(e, r); site != nil {
+			n := site.num(syntax.LaneBool)
+			return func(env *Env) (bool, *Fault) {
+				v, f := n(env)
+				return v != 0, f
+			}
+		}
 	}
 	return nil
 }

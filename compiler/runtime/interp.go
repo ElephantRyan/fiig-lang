@@ -215,6 +215,18 @@ func (in *Interp) UseTreeWalk() { in.walkOnly = true }
 // for one not supplied, as evalParamArgs builds them for a call in fiig
 // code (ADR 0115 §5), in fr, the frame newCallFrame gave them.
 func (in *Interp) callDeclValues(ctx context.Context, sc scope, displayName string, decl syntax.Decl, args []Value, fr *callFrame) (Value, *Fault) {
+	v, f := in.callDeclLanes(ctx, sc, displayName, decl, args, fr)
+	if r, ok := v.(numReturn); ok {
+		return boxLane(syntax.Lane(r), fr.ret), f
+	}
+	return v, f
+}
+
+// callDeclLanes is callDeclValues for a caller that takes a number
+// unboxed (ADR 0161 §5): a body that returns one returns numReturn, with
+// the number in fr.ret. An argument passedInNums is in the callee's nums
+// already.
+func (in *Interp) callDeclLanes(ctx context.Context, sc scope, displayName string, decl syntax.Decl, args []Value, fr *callFrame) (Value, *Fault) {
 	if f := checkCancelled(ctx); f != nil {
 		return nil, f
 	}
@@ -264,7 +276,6 @@ func (in *Interp) callDeclValues(ctx context.Context, sc scope, displayName stri
 		if release != nil {
 			defer release()
 		}
-		fr.in = in
 		env.call = fr
 		if n := len(args); n > 0 && n <= frameArgs && &args[0] != &fr.args[0] {
 			copy(fr.args[:], args)
@@ -282,6 +293,9 @@ func (in *Interp) callDeclValues(ctx context.Context, sc scope, displayName stri
 			return nil, fault
 		}
 		if compiled != nil {
+			if v == passedInNums {
+				continue
+			}
 			if l := compiled.params[i]; inNums(l.lane) {
 				n, ok := unboxLane(l.lane, v)
 				if !ok {
@@ -313,7 +327,11 @@ func (in *Interp) callDeclValues(ctx context.Context, sc scope, displayName stri
 		val = None{}
 	}
 	if traced {
-		in.finishSpan(ctx, span, val, fault)
+		spanVal := val
+		if r, ok := val.(numReturn); ok {
+			spanVal = boxLane(syntax.Lane(r), fr.ret)
+		}
+		in.finishSpan(ctx, span, spanVal, fault)
 	}
 	if fault != nil {
 		return nil, fault

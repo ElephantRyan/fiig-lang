@@ -65,6 +65,9 @@ type cbody struct {
 	size   int
 	nums   int
 	params []rlocal
+	// in is the Interp it is compiled for, which typed code hands nodes
+	// that aren't typed to (ADR 0161 §3).
+	in *Interp
 }
 
 // run is evalBlock. Each statement first checks the stop flag (ADR 0161
@@ -113,7 +116,7 @@ func (in *Interp) compiledBody(params []syntax.Param, body *syntax.Block) *cbody
 	}
 	block := compileStmts(body, true, r)
 	r.close()
-	c, _ := in.compiled.LoadOrStore(body, &cbody{block: block, names: names, size: r.size, nums: r.nums, params: locals})
+	c, _ := in.compiled.LoadOrStore(body, &cbody{block: block, names: names, size: r.size, nums: r.nums, params: locals, in: in})
 	return c.(*cbody)
 }
 
@@ -123,11 +126,12 @@ func (in *Interp) compiledTestBody(body *syntax.Block) *cbody {
 	if c, ok := in.compiled.Load(body); ok {
 		return c.(*cbody)
 	}
-	r := &resolver{lanes: body.Lanes}
+	// A test returns nothing, so nothing in it returns a number unboxed.
+	r := &resolver{lanes: body.Lanes, boxedReturns: 1}
 	names := r.open()
 	block := compileStmts(body, false, r)
 	r.close()
-	c, _ := in.compiled.LoadOrStore(body, &cbody{block: block, names: names, size: r.size, nums: r.nums})
+	c, _ := in.compiled.LoadOrStore(body, &cbody{block: block, names: names, size: r.size, nums: r.nums, in: in})
 	return c.(*cbody)
 }
 
@@ -186,6 +190,18 @@ func compileStmt(s syntax.Stmt, producingHere bool, r *resolver) cstmt {
 	case *syntax.ReturnStmt:
 		if s.Value == nil {
 			return func(*Interp, context.Context, *Env) (Value, bool, *Fault) { return None{}, true, nil }
+		}
+		if lane := r.exprLane(s.Value); inNums(lane) && r.boxedReturns == 0 {
+			// ADR 0161 §5: the number goes back unboxed, in the frame.
+			value, mark := lanedNum(s.Value, lane, r), Value(numReturn(lane))
+			return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+				n, fault := value(env)
+				if fault != nil {
+					return untyped(fault)
+				}
+				env.call.ret = n
+				return mark, true, nil
+			}
 		}
 		value := compileExpr(s.Value, r)
 		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
@@ -634,8 +650,12 @@ func compileValue(e syntax.Expr, r *resolver) cexpr {
 			if p := r.paramOf(l); p >= 0 {
 				// A parameter is never reassigned, so the value it was
 				// passed is its value, already boxed.
+				lane, at := l.lane, l.at
 				return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
-					return env.call.args[p], false, nil
+					if v := env.call.args[p]; v != passedInNums {
+						return v, false, nil
+					}
+					return boxLane(lane, env.nums[at]), false, nil
 				}
 			}
 			at, lane := l.at, l.lane
@@ -1025,12 +1045,16 @@ func compileMatchValue(s *syntax.MatchStmt, r *resolver) cexpr {
 // compileTransaction is evalTransaction with its block compiled: a rerun
 // restores the reassignable locals from slots as from any scope.
 func compileTransaction(s *syntax.TransactionStmt, producingHere bool, r *resolver) cstmt {
+	// The block runs in a frame of its own (runUnder), so a return in it
+	// boxes its value.
+	r.boxedReturns++
 	block := compileBlock(s.Body, producingHere, r)
+	r.boxedReturns--
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 		return in.transactionWith(ctx, s, env, func(txCtx context.Context) (Value, bool, *Fault) {
 			// The block's typed code runs under txCtx too (ADR 0161 §3).
 			txEnv := env.scratch(block.names)
-			if release := txEnv.runUnder(in, txCtx, env); release != nil {
+			if release := txEnv.runUnder(txCtx, nil, env); release != nil {
 				defer release()
 			}
 			return block.run(in, txCtx, txEnv)
@@ -1041,6 +1065,9 @@ func compileTransaction(s *syntax.TransactionStmt, producingHere bool, r *resolv
 // compileProducingBody is runProducingBody's body compiled, or nil for
 // one this doesn't compile.
 func compileProducingBody(body syntax.Body, r *resolver) cexpr {
+	// A return in it gives the body's value, not the call's.
+	r.boxedReturns++
+	defer func() { r.boxedReturns-- }()
 	switch body := body.(type) {
 	case syntax.ExprBody:
 		return compileExpr(body.Expr, r)
@@ -1096,7 +1123,7 @@ func compileConcurrent(e *syntax.ConcurrentExpr, r *resolver) cexpr {
 			}
 			// A body runs under a context of its own, which the others'
 			// faults cancel, so it watches that (ADR 0161 §4).
-			if release := bodyEnv.runUnder(in, ctx, env); release != nil {
+			if release := bodyEnv.runUnder(ctx, nil, env); release != nil {
 				defer release()
 			}
 			bodyEnv.setLocal(local, name, key)

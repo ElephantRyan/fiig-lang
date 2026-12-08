@@ -31,6 +31,10 @@ type resolver struct {
 	// params is the parameter each of the first nums holds, by its index
 	// in nums: the root scope binds the parameters first and closes last.
 	params []int
+	// boxedReturns counts the bodies being compiled whose return gives a
+	// value other than the call's, or runs in a frame of its own, where a
+	// return boxes its number rather than leave it in the frame.
+	boxedReturns int
 	// lanes are the checker's for the body being compiled (ADR 0161 §1);
 	// nil for a tree never checked, which compiles every node as a value.
 	lanes *syntax.Lanes

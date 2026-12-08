@@ -90,14 +90,14 @@ func watch(ctx context.Context, shared *stopFlag) (stop *stopFlag, release func(
 
 // runUnder readies e, a scope of compiled code, to run under ctx rather
 // than its call's own context: in a frame of its own, whose context layer
-// answers every key as ctx does, with around's Interp and arguments (or
-// in, and none), and a stop flag shared with around's when ctx's
+// answers every key as ctx does, with around's body and arguments (or
+// body, and none), and a stop flag shared with around's when ctx's
 // cancellation is the same. release ends the watch, if one began.
-func (e *Env) runUnder(in *Interp, ctx context.Context, around *Env) (release func() bool) {
-	fr := &callFrame{callCtx: callCtx{Context: ctx, info: callInfo{forward: true}, done: ctx.Done()}, in: in}
+func (e *Env) runUnder(ctx context.Context, body *cbody, around *Env) (release func() bool) {
+	fr := &callFrame{callCtx: callCtx{Context: ctx, info: callInfo{forward: true}, done: ctx.Done()}, body: body}
 	var shared *stopFlag
 	if around != nil {
-		fr.in, fr.args = around.call.in, around.call.args
+		fr.body, fr.args = around.call.body, around.call.args
 		shared = around.call.info.stop
 	} else if c, ok := ctx.Value(callKey{}).(*callInfo); ok {
 		shared = c.stop

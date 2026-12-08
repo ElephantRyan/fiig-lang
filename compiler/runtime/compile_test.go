@@ -572,6 +572,63 @@ private {
         return y * 2.0;
     }
 }`}, "f", map[string]Value{"n": Int(1 << 40), "x": Float(0.75)}},
+		// ADR 0161 §5: calls pass numbers, and get them back, unboxed.
+		{"numbers passed and returned", []string{`conversion f(n: int, x: float, r: Result<int, string>) -> Result<List<string>, string> {
+    total: int = 0;
+    i: int = 0;
+    while (i < n) {
+        total = total + scaled(by: i, base: total % 7) + maybe(i);
+        i = i + 1;
+    }
+    half = halve(x) * 2.0;
+    return Ok(["${total}", "${half}", "${even(total)}", "${even(n) && even(total + 1)}", "${scaled(2, (r?) + 1)}", "${firstAbove(n, 3)}", "${maybe(None)}"]);
+}
+
+private {
+    scaled(base: int, by: int) -> int {
+        return base * 10 + by;
+    }
+
+    maybe(n: int | None) -> int {
+        return n ?? 100;
+    }
+
+    halve(y: float) -> float {
+        return y / 2.0;
+    }
+
+    even(n: int) -> bool {
+        return n % 2 == 0;
+    }
+
+    firstAbove(n: int, floor: int) -> int {
+        i: int = 0;
+        while (i < n) {
+            if (i > floor) {
+                return i * 1000;
+            }
+            i = i + 1;
+        }
+        return 0 - 1;
+    }
+}`}, "f", map[string]Value{"n": Int(6), "x": Float(3.5), "r": Result{Ok: true, Value: Int(70000)}}},
+		{"a callee that faults or returns early", []string{`conversion f(n: int, r: Result<int, string>) -> Result<int, string> {
+    a = (g(r)?) + 1;
+    return Ok(a + h(n));
+}
+
+private {
+    g(r: Result<int, string>) -> Result<int, string> {
+        v = r?;
+        return Ok(v);
+    }
+
+    h(n: int) -> int {
+        return n * n;
+    }
+}`, `rule unused() -> int {
+    return 0;
+}`}, "f", map[string]Value{"n": Int(1 << 40), "r": Result{Ok: true, Value: Int(1)}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

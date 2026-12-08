@@ -50,7 +50,8 @@ type callKey struct{}
 // ADR 0161 §3: the frame is also what a compiled scope's typed code
 // reads besides its locals, through Env.call: the Interp, the context
 // (its callCtx), the stop flag (in its callInfo), and the arguments as
-// passed, whose boxed values a number parameter passed on reuses.
+// passed, whose boxed values a number parameter passed on reuses. The
+// Interp is its body's, which is compiled for one.
 type callFrame struct {
 	callCtx
 	env  Env
@@ -59,8 +60,27 @@ type callFrame struct {
 	// walked; its locals are env's slots (ADR 0154 tier 1) and nums (ADR
 	// 0161 §2).
 	body *cbody
-	in   *Interp
+	// ret is the number a body returns unboxed (ADR 0161 §5).
+	ret int64
 }
+
+// numReturn, as the value a compiled body returns, says it returned a
+// number of the lane it names, unboxed, in its frame's ret (ADR 0161 §5).
+// It never leaves compiled code and callDeclValues: callDeclValues boxes
+// it, and a call in a number lane reads ret.
+type numReturn syntax.Lane
+
+func (numReturn) isValue()         {}
+func (r numReturn) String() string { return "<returned " + syntax.Lane(r).String() + ">" }
+
+// passedInNums, as an argument, says the caller put it in the callee's
+// nums itself (ADR 0161 §5).
+var passedInNums Value = laneArg{}
+
+type laneArg struct{}
+
+func (laneArg) isValue()       {}
+func (laneArg) String() string { return "<argument in nums>" }
 
 const frameArgs = 4
 

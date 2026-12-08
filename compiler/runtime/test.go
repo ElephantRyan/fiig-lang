@@ -188,7 +188,7 @@ func (in *Interp) RunTest(ctx context.Context, t *syntax.TestDecl) []TestFailure
 		body := in.compiledTestBody(t.Body)
 		env := NewEnv()
 		env.slots, env.names, env.nums = make([]binding, body.size), body.names, make([]int64, body.nums)
-		release := env.runUnder(in, ctx, nil)
+		release := env.runUnder(ctx, body, nil)
 		val, returned, fault = body.block.run(in, ctx, env)
 		if release != nil {
 			release()

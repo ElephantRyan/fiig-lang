@@ -13,6 +13,9 @@ import (
 // method on a local value, `data.slice(a, b)`. compileCall returns nil
 // for any other call, which evalCall handles.
 func compileCall(e *syntax.CallExpr, r *resolver) cexpr {
+	if site := declSiteOf(e, r); site != nil {
+		return site.value()
+	}
 	args := make([]cexpr, len(e.Args))
 	for i, a := range e.Args {
 		args[i] = compileExpr(a.Value, r)
@@ -58,7 +61,7 @@ func compileCall(e *syntax.CallExpr, r *resolver) cexpr {
 		case "calls":
 			return nil
 		}
-		return compileDeclCall(e, callee.Name, args, fallback)
+		return nil
 	case *syntax.FieldAccess:
 		if target, ok := callee.Target.(*syntax.Ident); ok && target.Name == types.MathGroup {
 			if wrap := compileWrapping(e, callee.Field, r); wrap != nil {
@@ -137,63 +140,176 @@ func compileQualified(e *syntax.CallExpr, callee *syntax.FieldAccess, args []cex
 	}
 }
 
-// compileDeclCall is evalIdentCall's call to a declaration: the name is
-// resolved in the running scope each time, as evalIdentCall does, and the
-// compiled arguments go straight into the callee's frame. A name that
-// resolves to anything but a callable declaration (a model, an enum, a
-// formulas group's member) goes to evalCall.
-func compileDeclCall(e *syntax.CallExpr, name string, args []cexpr, fallback cexpr) cexpr {
-	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
-		sc := in.scope(ctx)
-		if sc.group != nil && sc.group.Member(name) != nil {
-			return fallback(in, ctx, env)
+// A declSite is evalIdentCall's call to a declaration, compiled (ADR 0115
+// §4): the name is resolved in the running scope each time, as
+// evalIdentCall does, and the arguments go straight into the callee's
+// frame. A name that resolves to anything but a callable declaration (a
+// model, an enum, a formulas group's member) goes to evalCall.
+//
+// ADR 0161 §5: an argument in a number lane is computed typed and, when
+// the callee's parameter is in the same lane, written into its nums
+// unboxed; a callee that returns a number leaves it in its frame, which a
+// caller that takes a number reads unboxed.
+type declSite struct {
+	e        *syntax.CallExpr
+	name     string
+	args     []carg
+	fallback cexpr
+}
+
+// A carg is a call's argument: typed when its lane is a number's (num),
+// and as a value when it isn't or is a constant, boxed once (val).
+type carg struct {
+	num  cnum
+	lane syntax.Lane
+	val  cexpr
+}
+
+// value is a's value, boxed if it is typed.
+func (a *carg) value(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+	if a.val != nil {
+		return a.val(in, ctx, env)
+	}
+	n, f := a.num(env)
+	if f != nil {
+		return untyped(f)
+	}
+	return boxLane(a.lane, n), false, nil
+}
+
+// declSiteOf is e compiled as a call to a declaration by its bare name, or
+// nil when e calls something else.
+func declSiteOf(e *syntax.CallExpr, r *resolver) *declSite {
+	callee, ok := e.Callee.(*syntax.Ident)
+	if !ok {
+		return nil
+	}
+	switch callee.Name {
+	case "Ok", "Err", "copy", "append", types.HttpResponseName, "calls":
+		return nil
+	}
+	site := &declSite{e: e, name: callee.Name, args: make([]carg, len(e.Args))}
+	for i, a := range e.Args {
+		lane := r.exprLane(a.Value)
+		if _, isConst := constValue(a.Value); isConst || !inNums(lane) {
+			site.args[i].val = compileExpr(a.Value, r)
 		}
-		decl, found := sc.universe.Lookup(name)
-		if !found {
-			return fallback(in, ctx, env)
+		if inNums(lane) {
+			site.args[i].num, site.args[i].lane = lanedNum(a.Value, lane, r), lane
 		}
-		if constructible(decl) {
-			return constructDeclWith(decl, name, e.Args, func(i int) (Value, bool, *Fault) { return args[i](in, ctx, env) })
-		}
-		if _, isEnum := decl.(*syntax.EnumDecl); isEnum {
-			return fallback(in, ctx, env)
-		}
-		params, _, _, ok := callableShape(decl)
-		if !ok {
-			return nil, false, Faultf("%q is not callable", name)
-		}
-		fr, vals := in.newCallFrame(decl, len(params))
-		posIdx := 0
-		for i, a := range e.Args {
-			v, earlyReturn, fault := args[i](in, ctx, env)
-			if fault != nil || earlyReturn {
-				return v, earlyReturn, fault
+	}
+	site.fallback = func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+		return in.evalCall(ctx, e, env)
+	}
+	return site
+}
+
+// call makes the call: its value, which is numReturn when the callee
+// returned the number n unboxed.
+func (s *declSite) call(in *Interp, ctx context.Context, env *Env) (v Value, n int64, earlyReturn bool, fault *Fault) {
+	sc := in.scope(ctx)
+	if sc.group != nil && sc.group.Member(s.name) != nil {
+		v, earlyReturn, fault = s.fallback(in, ctx, env)
+		return v, 0, earlyReturn, fault
+	}
+	decl, found := sc.universe.Lookup(s.name)
+	if !found {
+		v, earlyReturn, fault = s.fallback(in, ctx, env)
+		return v, 0, earlyReturn, fault
+	}
+	if constructible(decl) {
+		v, earlyReturn, fault = constructDeclWith(decl, s.name, s.e.Args, func(i int) (Value, bool, *Fault) { return s.args[i].value(in, ctx, env) })
+		return v, 0, earlyReturn, fault
+	}
+	if _, isEnum := decl.(*syntax.EnumDecl); isEnum {
+		v, earlyReturn, fault = s.fallback(in, ctx, env)
+		return v, 0, earlyReturn, fault
+	}
+	params, _, _, ok := callableShape(decl)
+	if !ok {
+		return nil, 0, false, Faultf("%q is not callable", s.name)
+	}
+	fr, vals := in.newCallFrame(decl, len(params))
+	body := fr.body
+	posIdx := 0
+	for i, a := range s.e.Args {
+		j := posIdx
+		if a.Name != "" {
+			j = 0
+			for j < len(params) && params[j].Name != a.Name {
+				j++
 			}
-			if a.Name != "" {
-				j := 0
-				for j < len(params) && params[j].Name != a.Name {
-					j++
+			if j == len(params) {
+				return nil, 0, false, Faultf("no parameter named %q", a.Name)
+			}
+		} else {
+			for j < len(params) && vals[j] != nil {
+				j++
+			}
+			if j >= len(params) {
+				return nil, 0, false, Faultf("too many arguments")
+			}
+			posIdx = j + 1
+		}
+		arg := &s.args[i]
+		if arg.num != nil && body != nil {
+			if l := body.params[j]; l.lane == arg.lane {
+				n, f := arg.num(env)
+				if f != nil {
+					v, earlyReturn, fault = untyped(f)
+					return v, 0, earlyReturn, fault
 				}
-				if j == len(params) {
-					return nil, false, Faultf("no parameter named %q", a.Name)
-				}
-				vals[j] = v
+				fr.env.nums[l.at] = n
+				vals[j] = passedInNums
 				continue
 			}
-			for posIdx < len(params) && vals[posIdx] != nil {
-				posIdx++
-			}
-			if posIdx >= len(params) {
-				return nil, false, Faultf("too many arguments")
-			}
-			vals[posIdx] = v
-			posIdx++
 		}
-		v, f := in.callDeclValues(ctx, in.localScope(sc, name), name, decl, vals, fr)
-		if f != nil {
-			return nil, false, f
+		v, earlyReturn, fault := arg.value(in, ctx, env)
+		if fault != nil || earlyReturn {
+			return v, 0, earlyReturn, fault
 		}
-		return v, false, nil
+		vals[j] = v
+	}
+	v, fault = in.callDeclLanes(ctx, in.localScope(sc, s.name), s.name, decl, vals, fr)
+	if fault != nil {
+		return nil, 0, false, fault
+	}
+	return v, fr.ret, false, nil
+}
+
+// value is the call where a Value is wanted.
+func (s *declSite) value() cexpr {
+	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+		v, n, earlyReturn, fault := s.call(in, ctx, env)
+		if r, ok := v.(numReturn); ok {
+			return boxLane(syntax.Lane(r), n), false, nil
+		}
+		return v, earlyReturn, fault
+	}
+}
+
+// num is the call where a number of lane is wanted: unboxed when the
+// callee returned it so.
+func (s *declSite) num(lane syntax.Lane) cnum {
+	return func(env *Env) (int64, *Fault) {
+		v, n, earlyReturn, fault := s.call(env.call.body.in, &env.call.callCtx, env)
+		if fault != nil {
+			return 0, fault
+		}
+		if earlyReturn {
+			return 0, returning(v)
+		}
+		if r, ok := v.(numReturn); ok {
+			if syntax.Lane(r) == lane {
+				return n, nil
+			}
+			v = boxLane(syntax.Lane(r), n)
+		}
+		n, ok := unboxLane(lane, v)
+		if !ok {
+			return 0, Faultf("expected %s, got %s", lane, v)
+		}
+		return n, nil
 	}
 }
 
