@@ -1,9 +1,13 @@
 package runtime
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"os"
+	"sync/atomic"
+
+	"fiig-lang/compiler/syntax"
 )
 
 // Env is a lexical scope of local bindings. Declarations aren't closures —
@@ -29,6 +33,11 @@ import (
 // tree walk, which some nodes still fall back to, finds those locals by
 // name in the same slots compiled code uses. A scope the tree walk makes
 // (Child) has no names and keeps its bindings in vars, as before.
+//
+// ADR 0161 §2-§4: a compiled call's int, float and bool locals live in
+// nums, unboxed, rather than in slots, and every compiled scope carries
+// what typed code reads besides its locals: the stop flag its loops check,
+// and the call's Interp and context.
 type Env struct {
 	vars []binding
 	// index is vars by name, built once vars passes envIndexed.
@@ -40,6 +49,69 @@ type Env struct {
 	// says which of them are bound in this scope.
 	slots []binding
 	names *scopeNames
+	// nums are the call's locals in a number lane, shared as slots are:
+	// an int as itself, a float by its bits, a bool as 0 or 1.
+	nums []int64
+	// stop is set once the context compiled code runs under is done.
+	stop *atomic.Bool
+	// call is what typed code needs to run a node that isn't typed.
+	call *frameState
+}
+
+// frameState is the Interp compiled code runs on and the context it runs
+// under, for typed code, which takes only the Env, to hand a node that
+// isn't typed (ADR 0161 §3). done is ctx's Done, the channel stop watches.
+type frameState struct {
+	in   *Interp
+	ctx  context.Context
+	done <-chan struct{}
+	// args are the call's arguments, by parameter, as passed: a number
+	// parameter's boxed value, which passing it on reuses.
+	args []Value
+}
+
+// neverStop is the stop flag of code whose context can't be cancelled:
+// nothing sets it.
+var neverStop atomic.Bool
+
+// watch is the stop flag for compiled code running under ctx, whose Done
+// is done (ADR 0161 §4): shared, when ctx's cancellation is the one
+// shared already watches; nothing to watch, when ctx can't be cancelled;
+// otherwise own (or a new flag, when own is nil), which
+// context.AfterFunc sets once ctx is done. release
+// ends the watch, and is nil when there is none to end.
+func watch(ctx context.Context, done, sharedDone <-chan struct{}, shared, own *atomic.Bool) (stop *atomic.Bool, release func() bool) {
+	switch {
+	case done == nil:
+		return &neverStop, nil
+	case shared != nil && done == sharedDone:
+		return shared, nil
+	}
+	if own == nil {
+		own = new(atomic.Bool)
+	}
+	return own, context.AfterFunc(ctx, func() { own.Store(true) })
+}
+
+// runUnder readies e, a scope of compiled code, to run under ctx on in:
+// its frame state, and its stop flag, shared with the code around it when
+// ctx's cancellation is the same. release ends the watch, if one began.
+func (e *Env) runUnder(in *Interp, ctx context.Context, around *Env) (release func() bool) {
+	done := ctx.Done()
+	e.call = &frameState{in: in, ctx: ctx, done: done}
+	var shared *atomic.Bool
+	var sharedDone <-chan struct{}
+	if around != nil {
+		shared, sharedDone = around.stop, around.call.done
+		e.call.args = around.call.args
+	}
+	e.stop, release = watch(ctx, done, sharedDone, shared, nil)
+	return release
+}
+
+// cancelled is the fault for compiled code that found its stop flag set.
+func (e *Env) cancelled() *Fault {
+	return Faultf("cancelled: %v", e.call.ctx.Err())
 }
 
 // binding is one name in a scope. reassignable marks one declared with a
@@ -84,20 +156,75 @@ func (b *binding) bound() bool {
 	return b.v != nil || b.isInt || b.isFloat
 }
 
-// scopeNames is the names a compiled scope binds and the slot of each.
+// scopeNames is the names a compiled scope binds: each one's lane and its
+// index, in the call's slots or, for a number lane, in its nums (ADR 0161
+// §2), and whether a number-lane local is reassignable, which a slot's
+// binding says for itself.
 type scopeNames struct {
-	names []string
-	slots []int
+	names        []string
+	slots        []int
+	lanes        []syntax.Lane
+	reassignable []bool
 }
 
-// slotOf is name's slot in this scope, or -1.
-func (s *scopeNames) slotOf(name string) int {
-	for i, n := range s.names {
-		if n == name {
-			return s.slots[i]
+// find is name's position in this scope, the newest when it is declared
+// twice, or -1.
+func (s *scopeNames) find(name string) int {
+	for i := len(s.names) - 1; i >= 0; i-- {
+		if s.names[i] == name {
+			return i
 		}
 	}
 	return -1
+}
+
+// inNums is whether a local in lane l lives in nums.
+func inNums(l syntax.Lane) bool { return l > syntax.LaneValue }
+
+// boxLane is a nums entry of lane l as a Value.
+func boxLane(l syntax.Lane, n int64) Value {
+	switch l {
+	case syntax.LaneFloat:
+		return Float(floatOf(n))
+	case syntax.LaneBool:
+		return Bool(n != 0)
+	}
+	return intValue(n)
+}
+
+// unboxLane is v as a nums entry of lane l, or false when v isn't of l.
+func unboxLane(l syntax.Lane, v Value) (int64, bool) {
+	switch x := v.(type) {
+	case Int:
+		return int64(x), l == syntax.LaneInt
+	case Float:
+		return floatBits(float64(x)), l == syntax.LaneFloat
+	case Bool:
+		if x {
+			return 1, l == syntax.LaneBool
+		}
+		return 0, l == syntax.LaneBool
+	}
+	return 0, false
+}
+
+// mustUnbox is unboxLane for a value bound to a local the checker gave
+// lane l: anything else is the checker's miss, not the program's.
+func mustUnbox(l syntax.Lane, name string, v Value) int64 {
+	n, ok := unboxLane(l, v)
+	if !ok {
+		panic(fmt.Sprintf("the %s local %q was bound to %s", l, name, v))
+	}
+	return n
+}
+
+// setLocal binds l, the local named name, to v.
+func (e *Env) setLocal(l rlocal, name string, v Value) {
+	if inNums(l.lane) {
+		e.nums[l.at] = mustUnbox(l.lane, name, v)
+		return
+	}
+	e.slots[l.at] = binding{name: name, v: v}
 }
 
 // strictSlots makes binding a name a compiled scope didn't declare a
@@ -145,7 +272,7 @@ func (e *Env) scratch(names *scopeNames) *Env {
 		c = e.Child()
 		e.spare = c
 	}
-	c.slots, c.names = e.slots, names
+	c.slots, c.names, c.nums, c.stop, c.call = e.slots, names, e.nums, e.stop, e.call
 	c.reset()
 	return c
 }
@@ -153,7 +280,9 @@ func (e *Env) scratch(names *scopeNames) *Env {
 // reset empties e's own bindings, so a loop's next iteration reuses the
 // scope its body ran in rather than allocating another (ADR 0115 §3).
 // Nothing outlives the block a scope is for: fiig has no closures, and a
-// concurrent expression waits for every body before it returns.
+// concurrent expression waits for every body before it returns. A local
+// in nums is never read before it is bound (the checker's scopes), so
+// it is left as it is.
 func (e *Env) reset() {
 	if len(e.vars) > 0 {
 		clear(e.vars)
@@ -161,8 +290,10 @@ func (e *Env) reset() {
 		e.index = nil
 	}
 	if e.names != nil {
-		for _, i := range e.names.slots {
-			e.slots[i] = binding{}
+		for j, i := range e.names.slots {
+			if !inNums(e.names.lanes[j]) {
+				e.slots[i] = binding{}
+			}
 		}
 	}
 }
@@ -188,10 +319,16 @@ func (e *Env) unbound(i int, name string) *binding {
 	return e.lookup(name)
 }
 
-// own is name's binding in e's own scope, or nil.
+// own is name's binding in e's own scope, or nil. A local in nums has no
+// binding, so one is made holding its value boxed; Get and Reassign read
+// and write nums without one.
 func (e *Env) own(name string) *binding {
 	if e.names != nil {
-		if i := e.names.slotOf(name); i >= 0 {
+		if j := e.names.find(name); j >= 0 {
+			i := e.names.slots[j]
+			if l := e.names.lanes[j]; inNums(l) {
+				return &binding{name: name, v: boxLane(l, e.nums[i]), reassignable: e.names.reassignable[j]}
+			}
 			if b := &e.slots[i]; b.bound() {
 				return b
 			}
@@ -214,6 +351,28 @@ func (e *Env) lookup(name string) *binding {
 	return nil
 }
 
+// numLocal is the scope of e's or an enclosing scope's that binds name in
+// nums, and its position there; nil when name, found first, isn't in
+// nums, or no scope binds it.
+func (e *Env) numLocal(name string) (*Env, int) {
+	for cur := e; cur != nil; cur = cur.parent {
+		if cur.names != nil {
+			if j := cur.names.find(name); j >= 0 {
+				if inNums(cur.names.lanes[j]) {
+					return cur, j
+				}
+				if cur.slots[cur.names.slots[j]].bound() {
+					return nil, -1
+				}
+			}
+		}
+		if cur.find(name) >= 0 {
+			return nil, -1
+		}
+	}
+	return nil, -1
+}
+
 // find is name's position in e's own vars, or -1.
 func (e *Env) find(name string) int {
 	if e.index != nil {
@@ -232,6 +391,9 @@ func (e *Env) find(name string) int {
 
 // Get looks up name in e or any enclosing scope.
 func (e *Env) Get(name string) (Value, bool) {
+	if s, j := e.numLocal(name); s != nil {
+		return boxLane(s.names.lanes[j], s.nums[s.names.slots[j]]), true
+	}
 	if b := e.lookup(name); b != nil {
 		return b.value(), true
 	}
@@ -255,12 +417,16 @@ func (e *Env) set(name string, v Value, reassignable bool) {
 }
 
 // put stores b in e's own scope, replacing any binding of its name: in
-// its slot when the scope is compiled and declares it.
+// its slot, or its nums entry, when the scope is compiled and declares it.
 func (e *Env) put(b binding) {
 	name := b.name
 	if e.names != nil {
-		if i := e.names.slotOf(name); i >= 0 {
-			e.slots[i] = b
+		if j := e.names.find(name); j >= 0 {
+			if l := e.names.lanes[j]; inNums(l) {
+				e.nums[e.names.slots[j]] = mustUnbox(l, name, b.value())
+				return
+			}
+			e.slots[e.names.slots[j]] = b
 			return
 		}
 		if strictSlots {
@@ -282,21 +448,33 @@ func (e *Env) put(b binding) {
 	}
 }
 
-// envSnapshot is the reassignable locals visible from an Env, by scope.
-type envSnapshot []struct {
-	scope *Env
-	vars  []binding
+// envSnapshot is the reassignable locals visible from an Env, by scope,
+// and the call's nums.
+type envSnapshot struct {
+	scopes []struct {
+		scope *Env
+		vars  []binding
+	}
+	nums []int64
 }
 
 // snapshot records every reassignable local visible from e, so a rerun
 // transaction block starts from them (ADR 0088 §4). Values are immutable,
-// so recording each binding is enough.
+// so recording each binding is enough. The call's nums are recorded
+// whole: the entries the block's own scopes use are bound again when it
+// reruns (ADR 0161 §2).
 func (e *Env) snapshot() envSnapshot {
 	var out envSnapshot
+	if len(e.nums) > 0 {
+		out.nums = append([]int64(nil), e.nums...)
+	}
 	for cur := e; cur != nil; cur = cur.parent {
 		var vars []binding
 		if cur.names != nil {
-			for _, i := range cur.names.slots {
+			for j, i := range cur.names.slots {
+				if inNums(cur.names.lanes[j]) {
+					continue
+				}
 				if b := cur.slots[i]; b.bound() && b.reassignable {
 					vars = append(vars, b)
 				}
@@ -308,7 +486,7 @@ func (e *Env) snapshot() envSnapshot {
 			}
 		}
 		if len(vars) > 0 {
-			out = append(out, struct {
+			out.scopes = append(out.scopes, struct {
 				scope *Env
 				vars  []binding
 			}{cur, vars})
@@ -319,7 +497,8 @@ func (e *Env) snapshot() envSnapshot {
 
 // restore puts back what snapshot recorded.
 func (e *Env) restore(s envSnapshot) {
-	for _, scope := range s {
+	copy(e.nums, s.nums)
+	for _, scope := range s.scopes {
 		for _, b := range scope.vars {
 			scope.scope.put(b)
 		}
@@ -331,6 +510,13 @@ func (e *Env) restore(s envSnapshot) {
 // or no scope binds name. The checker rejects both cases before run time, so
 // a false here means the caller should bind the name instead.
 func (e *Env) Reassign(name string, v Value) bool {
+	if s, j := e.numLocal(name); s != nil {
+		if !s.names.reassignable[j] {
+			return false
+		}
+		s.nums[s.names.slots[j]] = mustUnbox(s.names.lanes[j], name, v)
+		return true
+	}
 	b := e.lookup(name)
 	if b == nil || !b.reassignable {
 		return false

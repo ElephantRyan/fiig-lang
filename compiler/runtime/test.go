@@ -187,8 +187,12 @@ func (in *Interp) RunTest(ctx context.Context, t *syntax.TestDecl) []TestFailure
 	} else {
 		body := in.compiledTestBody(t.Body)
 		env := NewEnv()
-		env.slots, env.names = make([]binding, body.size), body.names
+		env.slots, env.names, env.nums = make([]binding, body.size), body.names, make([]int64, body.nums)
+		release := env.runUnder(in, ctx, nil)
 		val, returned, fault = body.block.run(in, ctx, env)
+		if release != nil {
+			release()
+		}
 	}
 	run.mu.Lock()
 	stopped := run.stopped

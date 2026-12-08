@@ -222,7 +222,11 @@ func (in *Interp) callDeclValues(ctx context.Context, sc scope, displayName stri
 	if !ok {
 		return nil, Faultf("%q is not callable", displayName)
 	}
-	depth := callDepth(ctx) + 1
+	parent, _ := ctx.Value(callKey{}).(*callInfo)
+	depth := 1
+	if parent != nil {
+		depth = parent.depth + 1
+	}
 	if limit := in.maxCallDepth(); depth > limit {
 		// Stack fills in on the way out, one frame per caller, so the
 		// fault carries the whole chain from the entry point to here.
@@ -240,12 +244,34 @@ func (in *Interp) callDeclValues(ctx context.Context, sc scope, displayName stri
 	}
 	// The frame's context layer carries both the depth and the scope, and
 	// its root scope is the body's (ADR 0115 §3, §5).
-	fr.callCtx = callCtx{Context: ctx, info: callInfo{sc: sc, depth: depth}, done: ctx.Done()}
+	done := ctx.Done()
+	fr.callCtx = callCtx{Context: ctx, info: callInfo{sc: sc, depth: depth}, done: done}
+	outer := ctx
 	ctx = &fr.callCtx
 	env := &fr.env
 	// ADR 0154 tier 1: a compiled body's locals are slots in the frame,
-	// the parameters first; newCallFrame set them up.
+	// and its numbers nums (ADR 0161 §2); newCallFrame set them up.
 	compiled := fr.body
+	var shared *atomic.Bool
+	var sharedDone <-chan struct{}
+	if parent != nil {
+		shared, sharedDone = parent.stop, parent.stopDone
+	}
+	if compiled != nil {
+		// ADR 0161 §3-§4: the frame carries the Interp, the context and
+		// the stop flag, shared with the caller's when they watch the
+		// same cancellation.
+		var release func() bool
+		env.stop, release = watch(outer, done, sharedDone, shared, &fr.stopped)
+		if release != nil {
+			defer release()
+		}
+		fr.info.stop, fr.info.stopDone = env.stop, done
+		fr.state = frameState{in: in, ctx: ctx, done: done, args: args}
+		env.call = &fr.state
+	} else if shared != nil && sharedDone == done {
+		fr.info.stop, fr.info.stopDone = shared, done
+	}
 	for i, p := range params {
 		v := args[i]
 		if v == nil {
@@ -256,8 +282,19 @@ func (in *Interp) callDeclValues(ctx context.Context, sc scope, displayName stri
 			return nil, fault
 		}
 		if compiled != nil {
-			// The resolver gave the parameters the first slots, in order.
-			env.slots[i] = binding{name: p.Name, v: v}
+			if l := compiled.params[i]; inNums(l.lane) {
+				n, ok := unboxLane(l.lane, v)
+				if !ok {
+					fault := Faultf("argument %q to %s is %s, not %s", p.Name, displayName, v, l.lane).withFrame(displayName)
+					if traced {
+						in.finishSpan(ctx, span, nil, fault)
+					}
+					return nil, fault
+				}
+				env.nums[l.at] = n
+			} else {
+				env.slots[l.at] = binding{name: p.Name, v: v}
+			}
 			continue
 		}
 		env.Bind(p.Name, v)

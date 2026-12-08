@@ -33,27 +33,47 @@ type cint func(in *Interp, ctx context.Context, env *Env) (n int64, v Value, ret
 type cblock struct {
 	stmts []cstmt
 	names *scopeNames
+	// typed is the statements as typed code, when every one writes a
+	// number-lane local (ADR 0161 §3): a loop whose body is only those
+	// runs them directly.
+	typed []ctstmt
+}
+
+// A ctstmt is a statement that writes a number-lane local, as typed code
+// that takes only the Env (ADR 0161 §3).
+type ctstmt func(env *Env) *Fault
+
+// runTyped is run for a block whose statements are all typed. The loop
+// running it checks the stop flag each iteration (ADR 0059 §4), and a
+// call a statement makes checks it on entry, so it checks no more.
+func (b *cblock) runTyped(env *Env) *Fault {
+	for _, s := range b.typed {
+		if f := s(env); f != nil {
+			return f
+		}
+	}
+	return nil
 }
 
 // cbody is a declaration's body compiled: its block, the names its root
-// scope binds (the parameters first), and how many slots a call needs
-// (ADR 0154 tier 1).
+// scope binds (the parameters first), how many slots a call needs (ADR
+// 0154 tier 1), and how many nums, and where each parameter goes (ADR
+// 0161 §2).
 type cbody struct {
-	block *cblock
-	names *scopeNames
-	size  int
+	block  *cblock
+	names  *scopeNames
+	size   int
+	nums   int
+	params []rlocal
 }
 
-// run is evalBlock.
+// run is evalBlock. Each statement first checks the stop flag (ADR 0161
+// §4).
 func (b *cblock) run(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
-	done := ctx.Done()
+	stop := env.stop
 	for _, s := range b.stmts {
-		if done != nil {
-			select {
-			case <-done:
-				return nil, false, Faultf("cancelled: %v", ctx.Err())
-			default:
-			}
+		if stop.Load() {
+			return nil, false, env.cancelled()
 		}
 		val, returned, fault := s(in, ctx, env)
 		if fault != nil {
@@ -83,12 +103,16 @@ func (in *Interp) compiledBody(params []syntax.Param, body *syntax.Block) *cbody
 	}
 	r := &resolver{lanes: body.Lanes}
 	names := r.open()
-	for _, p := range params {
-		r.declare(p.Start, p.Name, false)
+	locals := make([]rlocal, len(params))
+	for i, p := range params {
+		locals[i] = r.declare(p.Start, p.Name, false)
+		if inNums(locals[i].lane) {
+			r.params = append(r.params, i)
+		}
 	}
 	block := compileStmts(body, true, r)
 	r.close()
-	c, _ := in.compiled.LoadOrStore(body, &cbody{block: block, names: names, size: r.size})
+	c, _ := in.compiled.LoadOrStore(body, &cbody{block: block, names: names, size: r.size, nums: r.nums, params: locals})
 	return c.(*cbody)
 }
 
@@ -102,7 +126,7 @@ func (in *Interp) compiledTestBody(body *syntax.Block) *cbody {
 	names := r.open()
 	block := compileStmts(body, false, r)
 	r.close()
-	c, _ := in.compiled.LoadOrStore(body, &cbody{block: block, names: names, size: r.size})
+	c, _ := in.compiled.LoadOrStore(body, &cbody{block: block, names: names, size: r.size, nums: r.nums})
 	return c.(*cbody)
 }
 
@@ -120,8 +144,24 @@ func compileBlock(b *syntax.Block, producing bool, r *resolver) *cblock {
 // compileStmts is b's statements, binding in the innermost open scope.
 func compileStmts(b *syntax.Block, producing bool, r *resolver) *cblock {
 	out := &cblock{stmts: make([]cstmt, len(b.Stmts))}
+	typed := make([]ctstmt, 0, len(b.Stmts))
 	for i, s := range b.Stmts {
+		if binding, ok := s.(*syntax.Binding); ok {
+			if t := compileNumBinding(binding, r); t != nil {
+				typed = append(typed, t)
+				out.stmts[i] = func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+					if f := t(env); f != nil {
+						return untyped(f)
+					}
+					return nil, false, nil
+				}
+				continue
+			}
+		}
 		out.stmts[i] = compileStmt(s, producing && i == len(b.Stmts)-1, r)
+	}
+	if len(typed) == len(b.Stmts) && len(typed) > 0 {
+		out.typed = typed
 	}
 	return out
 }
@@ -184,10 +224,16 @@ func compileStmt(s syntax.Stmt, producingHere bool, r *resolver) cstmt {
 // compileBinding is a binding statement: a declaration binds in env's own
 // scope, and any other binding reassigns the reassignable local it names
 // or else binds, as evalStmt does. An int from arithmetic is stored
-// unboxed.
+// unboxed. A local in a number lane is written to nums, from typed code
+// (ADR 0161 §3).
 func compileBinding(s *syntax.Binding, r *resolver) cstmt {
 	name, typed := s.Name, s.Type != nil
-	// The value can't see the name it binds, so it is compiled first.
+	found := r.find(name)
+	reassigns := !typed && found.at >= 0 && found.reassignable
+	lane := found.lane
+	if !reassigns {
+		lane = r.localLane(s.Start, name, true)
+	}
 	var ivalue cint
 	var value cexpr
 	arithmetic := isArithmetic(s.Value)
@@ -196,10 +242,9 @@ func compileBinding(s *syntax.Binding, r *resolver) cstmt {
 	} else {
 		value = compileExpr(s.Value, r)
 	}
-	slot, reassignable := r.find(name)
-	reassigns := !typed && slot >= 0 && reassignable
+	slot := found.at
 	if !reassigns {
-		slot = r.declare(s.Start, name, typed)
+		slot = r.declareIn(name, lane, typed).at
 	}
 	// Each closure writes the slot itself, rather than through another
 	// closure, since a binding runs on every loop iteration.
@@ -238,6 +283,35 @@ func compileBinding(s *syntax.Binding, r *resolver) cstmt {
 	}
 }
 
+// compileNumBinding is a binding of a local in a number lane, which writes
+// its nums entry from typed code (ADR 0161 §3), or nil for any other.
+func compileNumBinding(s *syntax.Binding, r *resolver) ctstmt {
+	name, typed := s.Name, s.Type != nil
+	found := r.find(name)
+	reassigns := !typed && found.at >= 0 && found.reassignable
+	lane := found.lane
+	if !reassigns {
+		lane = r.localLane(s.Start, name, true)
+	}
+	if !inNums(lane) {
+		return nil
+	}
+	// The value can't see the name it binds, so it is compiled first.
+	value := lanedNum(s.Value, lane, r)
+	if !reassigns {
+		found = r.declareIn(name, lane, typed)
+	}
+	at := found.at
+	return func(env *Env) *Fault {
+		n, fault := value(env)
+		if fault != nil {
+			return fault
+		}
+		env.nums[at] = n
+		return nil
+	}
+}
+
 // isArithmetic is whether e is arithmetic, so usually an int.
 func isArithmetic(e syntax.Expr) bool {
 	for {
@@ -259,25 +333,14 @@ func isArithmetic(e syntax.Expr) bool {
 	return false
 }
 
-// compileCond is evalCond: whether the condition holds, or the value of
-// an early return from it.
-func compileCond(e syntax.Expr, r *resolver) func(in *Interp, ctx context.Context, env *Env) (bool, Value, bool, *Fault) {
-	cond := compileExpr(e, r)
-	return func(in *Interp, ctx context.Context, env *Env) (bool, Value, bool, *Fault) {
-		val, earlyReturn, fault := cond(in, ctx, env)
-		if fault != nil || earlyReturn {
-			return false, val, earlyReturn, fault
-		}
-		b, ok := val.(Bool)
-		if !ok {
-			return false, nil, false, Faultf("condition did not evaluate to a boolean (got %s)", val)
-		}
-		return bool(b), nil, false, nil
-	}
+// compileCond is evalCond, typed (ADR 0161 §3): whether the condition
+// holds, or an early return from it, which untyped turns back into one.
+func compileCond(e syntax.Expr, r *resolver) cbool {
+	return boolOf(e, "condition did not evaluate to a boolean (got %s)", r)
 }
 
 func compileIf(s *syntax.IfStmt, producingHere bool, r *resolver) cstmt {
-	conds := []func(*Interp, context.Context, *Env) (bool, Value, bool, *Fault){compileCond(s.Cond, r)}
+	conds := []cbool{compileCond(s.Cond, r)}
 	blocks := []*cblock{compileBlock(s.Then, producingHere, r)}
 	for _, ei := range s.ElseIfs {
 		conds = append(conds, compileCond(ei.Cond, r))
@@ -289,12 +352,9 @@ func compileIf(s *syntax.IfStmt, producingHere bool, r *resolver) cstmt {
 	}
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 		for i, cond := range conds {
-			ok, early, earlyReturn, fault := cond(in, ctx, env)
+			ok, fault := cond(env)
 			if fault != nil {
-				return nil, false, fault
-			}
-			if earlyReturn {
-				return early, true, nil
+				return untyped(fault)
 			}
 			if ok {
 				return blocks[i].in(in, ctx, env)
@@ -318,18 +378,26 @@ func compileWhile(s *syntax.WhileStmt, r *resolver) cstmt {
 			bodyEnv = env.scratch(body.names)
 		}
 		for {
-			if f := checkCancelled(ctx); f != nil {
-				return nil, false, f
+			// ADR 0059 §4, read as a flag (ADR 0161 §4).
+			if env.stop.Load() {
+				return nil, false, env.cancelled()
 			}
-			ok, early, earlyReturn, fault := cond(in, ctx, env)
-			if fault != nil || earlyReturn {
-				return early, earlyReturn, fault
+			ok, fault := cond(env)
+			if fault != nil {
+				return untyped(fault)
 			}
 			if !ok {
 				return nil, false, nil
 			}
 			if body.names != nil {
 				bodyEnv.reset()
+			}
+			if body.typed != nil {
+				// Typed statements can't break, continue or return.
+				if fault := body.runTyped(bodyEnv); fault != nil {
+					return untyped(fault)
+				}
+				continue
 			}
 			val, jumped, fault := body.run(in, ctx, bodyEnv)
 			if exit, out, outJumped, outFault := loopExit(val, jumped, fault, label); exit {
@@ -343,10 +411,11 @@ func compileFor(s *syntax.ForStmt, r *resolver) cstmt {
 	iterable := compileExpr(s.Iterable, r)
 	// The loop variable and the body's names share one scope.
 	names := r.open()
-	varSlot, valueSlot := r.declare(s.Start, s.Var, false), -1
+	varLocal, valueLocal := r.declare(s.Start, s.Var, false), rlocal{at: -1}
 	if s.Value != "" {
-		valueSlot = r.declare(s.Start, s.Value, false)
+		valueLocal = r.declare(s.Start, s.Value, false)
 	}
+	varSlot, numVar := varLocal.at, inNums(varLocal.lane)
 	body := compileStmts(s.Body, false, r)
 	r.close()
 	name, valueName, label := s.Var, s.Value, s.Label
@@ -355,15 +424,15 @@ func compileFor(s *syntax.ForStmt, r *resolver) cstmt {
 	pairs := func(in *Interp, ctx context.Context, env *Env, entries []pair) (Value, bool, *Fault) {
 		bodyEnv := env.scratch(names)
 		for _, en := range entries {
-			if f := checkCancelled(ctx); f != nil {
-				return nil, false, f
+			if bodyEnv.stop.Load() {
+				return nil, false, bodyEnv.cancelled()
 			}
 			bodyEnv.reset()
 			if name != "_" {
-				bodyEnv.slots[varSlot] = binding{name: name, v: en.k}
+				bodyEnv.setLocal(varLocal, name, en.k)
 			}
-			if valueSlot >= 0 && valueName != "_" {
-				bodyEnv.slots[valueSlot] = binding{name: valueName, v: en.v}
+			if valueLocal.at >= 0 && valueName != "_" {
+				bodyEnv.setLocal(valueLocal, valueName, en.v)
 			}
 			val, jumped, fault := body.run(in, ctx, bodyEnv)
 			if exit, out, outJumped, outFault := loopExit(val, jumped, fault, label); exit {
@@ -396,10 +465,29 @@ func compileFor(s *syntax.ForStmt, r *resolver) cstmt {
 		// One scope for the variable and the body, emptied each iteration.
 		bodyEnv := env.scratch(names)
 		for i := range count {
-			if f := checkCancelled(ctx); f != nil {
-				return nil, false, f
+			// ADR 0059 §4, read as a flag (ADR 0161 §4).
+			if bodyEnv.stop.Load() {
+				return nil, false, bodyEnv.cancelled()
 			}
 			bodyEnv.reset()
+			if numVar {
+				if list != nil {
+					bodyEnv.nums[varSlot] = mustUnbox(varLocal.lane, name, list[i])
+				} else {
+					bodyEnv.nums[varSlot] = int64(data[i])
+				}
+				if body.typed != nil {
+					if fault := body.runTyped(bodyEnv); fault != nil {
+						return untyped(fault)
+					}
+					continue
+				}
+				val, jumped, fault := body.run(in, ctx, bodyEnv)
+				if exit, out, outJumped, outFault := loopExit(val, jumped, fault, label); exit {
+					return out, outJumped, outFault
+				}
+				continue
+			}
 			v := &bodyEnv.slots[varSlot]
 			v.name = name
 			if list != nil {
@@ -501,7 +589,31 @@ func constExpr(v Value) cexpr {
 	return func(*Interp, context.Context, *Env) (Value, bool, *Fault) { return v, false, nil }
 }
 
+// compileExpr is e compiled for a context that takes a Value. A node in
+// a number or the bool lane that typed code computes itself is computed
+// typed and boxed once, here (ADR 0161 §3); a constant is boxed once,
+// when it is compiled.
 func compileExpr(e syntax.Expr, r *resolver) cexpr {
+	if _, isName := e.(*syntax.Ident); isName {
+		return compileValue(e, r)
+	}
+	if _, isConst := constValue(e); !isConst {
+		switch lane := r.exprLane(e); lane {
+		case syntax.LaneInt, syntax.LaneFloat:
+			if c := typedNum(e, lane, r); c != nil {
+				return boxNum(c, lane)
+			}
+		case syntax.LaneBool:
+			if c := typedBool(e, r); c != nil {
+				return boxBool(c)
+			}
+		}
+	}
+	return compileValue(e, r)
+}
+
+// compileValue is e compiled as a value, as the tree walk evaluates it.
+func compileValue(e syntax.Expr, r *resolver) cexpr {
 	r.exprLane(e)
 	if v, ok := constValue(e); ok {
 		return constExpr(v)
@@ -513,6 +625,19 @@ func compileExpr(e syntax.Expr, r *resolver) cexpr {
 			return constExpr(None{})
 		case "true", "false":
 			return constExpr(Bool(e.Name == "true"))
+		}
+		if l := r.find(e.Name); inNums(l.lane) {
+			if p := r.paramOf(l); p >= 0 {
+				// A parameter is never reassigned, so the value it was
+				// passed is its value, already boxed.
+				return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+					return env.call.args[p], false, nil
+				}
+			}
+			at, lane := l.at, l.lane
+			return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+				return boxLane(lane, env.nums[at]), false, nil
+			}
 		}
 		name, at := e.Name, r.slotOf(e.Name)
 		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
@@ -899,7 +1024,12 @@ func compileTransaction(s *syntax.TransactionStmt, producingHere bool, r *resolv
 	block := compileBlock(s.Body, producingHere, r)
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 		return in.transactionWith(ctx, s, env, func(txCtx context.Context) (Value, bool, *Fault) {
-			return block.in(in, txCtx, env)
+			// The block's typed code runs under txCtx too (ADR 0161 §3).
+			txEnv := env.scratch(block.names)
+			if release := txEnv.runUnder(in, txCtx, env); release != nil {
+				defer release()
+			}
+			return block.run(in, txCtx, txEnv)
 		})
 	}
 }
@@ -944,7 +1074,7 @@ func compileRetry(e *syntax.RetryExpr, r *resolver) cexpr {
 func compileConcurrent(e *syntax.ConcurrentExpr, r *resolver) cexpr {
 	iterable := compileExpr(e.Iterable, r)
 	names := r.open()
-	slot := r.declare(e.Start, e.Var, false)
+	local := r.declare(e.Start, e.Var, false)
 	body := compileProducingBody(e.Body, r)
 	r.close()
 	if body == nil {
@@ -955,10 +1085,18 @@ func compileConcurrent(e *syntax.ConcurrentExpr, r *resolver) cexpr {
 		return in.concurrentWith(ctx, e, env, func(ctx context.Context) (Value, bool, *Fault) {
 			return iterable(in, ctx, env)
 		}, func(ctx context.Context, key Value) (Value, *Fault) {
-			slots := make([]binding, len(env.slots))
-			copy(slots, env.slots)
-			slots[slot] = binding{name: name, v: key}
-			v, _, fault := body(in, ctx, &Env{parent: env, slots: slots, names: names})
+			bodyEnv := &Env{parent: env, slots: make([]binding, len(env.slots)), names: names}
+			copy(bodyEnv.slots, env.slots)
+			if len(env.nums) > 0 {
+				bodyEnv.nums = append([]int64(nil), env.nums...)
+			}
+			// A body runs under a context of its own, which the others'
+			// faults cancel, so it watches that (ADR 0161 §4).
+			if release := bodyEnv.runUnder(in, ctx, env); release != nil {
+				defer release()
+			}
+			bodyEnv.setLocal(local, name, key)
+			v, _, fault := body(in, ctx, bodyEnv)
 			return v, fault
 		})
 	}
@@ -969,7 +1107,7 @@ func compileConcurrent(e *syntax.ConcurrentExpr, r *resolver) cexpr {
 func compileListForm(e *syntax.ListForm, r *resolver) cexpr {
 	iterable := compileExpr(e.Iterable, r)
 	names := r.open()
-	slot := r.declare(e.Start, e.Var, false)
+	local := r.declare(e.Start, e.Var, false)
 	body := compileExpr(e.Body, r)
 	r.close()
 	name := e.Var
@@ -980,7 +1118,7 @@ func compileListForm(e *syntax.ListForm, r *resolver) cexpr {
 		}
 		eval := func(elem Value) (Value, bool, *Fault) {
 			bodyEnv := env.scratch(names)
-			bodyEnv.slots[slot] = binding{name: name, v: elem}
+			bodyEnv.setLocal(local, name, elem)
 			return body(in, ctx, bodyEnv)
 		}
 		if e.Form == "mapErr" {
@@ -999,7 +1137,7 @@ func compileListForm(e *syntax.ListForm, r *resolver) cexpr {
 func compileSorted(e *syntax.SortedExpr, r *resolver) cexpr {
 	iterable := compileExpr(e.Iterable, r)
 	names := r.open()
-	slot := r.declare(e.Start, e.Var, false)
+	local := r.declare(e.Start, e.Var, false)
 	keys := make([]cexpr, len(e.Keys))
 	for i, k := range e.Keys {
 		keys[i] = compileExpr(k.Key, r)
@@ -1017,7 +1155,7 @@ func compileSorted(e *syntax.SortedExpr, r *resolver) cexpr {
 		}
 		return sortedOver(e, list.Elems, func(elem Value, into []Value) (Value, bool, *Fault) {
 			keyEnv := env.scratch(names)
-			keyEnv.slots[slot] = binding{name: name, v: elem}
+			keyEnv.setLocal(local, name, elem)
 			for j, key := range keys {
 				v, earlyReturn, fault := key(in, ctx, keyEnv)
 				if fault != nil || earlyReturn {
@@ -1246,7 +1384,7 @@ func intLeafOf(e syntax.Expr, r *resolver) (intLeaf, bool) {
 		n, lv := lane(v)
 		return intLeaf{c: n, isConst: true, isFloat: isFloatLane(lv)}, lv == nil || isFloatLane(lv)
 	}
-	if id, ok := e.(*syntax.Ident); ok && id.Name != "None" && id.Name != "true" && id.Name != "false" {
+	if id, ok := e.(*syntax.Ident); ok && id.Name != "None" && id.Name != "true" && id.Name != "false" && !inNums(r.find(id.Name).lane) {
 		return intLeaf{name: id.Name, at: r.slotOf(id.Name)}, true
 	}
 	return intLeaf{}, false
@@ -1397,6 +1535,13 @@ func intValue(n int64) Value {
 // in int64 while both operands are ints, with applyBinary's overflow and
 // division faults, and goes to applyBinary for anything else.
 func compileInt(e syntax.Expr, r *resolver) cint {
+	if _, isConst := constValue(e); !isConst {
+		if lane := r.exprLane(e); lane == syntax.LaneInt || lane == syntax.LaneFloat {
+			if c := typedNum(e, lane, r); c != nil {
+				return cintOf(c, lane)
+			}
+		}
+	}
 	r.exprLane(e)
 	if v, ok := constValue(e); ok {
 		if n, isInt := v.(Int); isInt {
@@ -1408,7 +1553,7 @@ func compileInt(e syntax.Expr, r *resolver) cint {
 	}
 	switch e := e.(type) {
 	case *syntax.Ident:
-		if e.Name == "None" || e.Name == "true" || e.Name == "false" {
+		if e.Name == "None" || e.Name == "true" || e.Name == "false" || inNums(r.find(e.Name).lane) {
 			break
 		}
 		name, at := e.Name, r.slotOf(e.Name)

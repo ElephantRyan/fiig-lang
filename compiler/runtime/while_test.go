@@ -124,3 +124,31 @@ func TestWhileTrueStopsAtDeadline(t *testing.T) {
 		t.Fatalf("got fault %v, want a cancellation fault", fault)
 	}
 }
+
+// ADR 0161 §4: a checked loop runs typed, and reads its stop flag each
+// iteration rather than the context, so the deadline still stops it, and
+// so does a deadline on a caller's context: a call shares its caller's
+// flag. Each loop's body is typed statements alone, which check nothing.
+func TestATypedLoopStopsAtDeadline(t *testing.T) {
+	in := benchInterp(t, `rule spin(n: int) -> int {
+    i: int = n;
+    while (true) {
+        i = i + 1;
+    }
+    return i;
+}`, `activity outer(n: int) -> int {
+    total: int = 0;
+    for (b in <<n: u8>>) {
+        total = total + spin(b);
+    }
+    return total;
+}`)
+	for _, entry := range []string{"spin", "outer"} {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		_, fault := in.Call(ctx, entry, map[string]Value{"n": Int(0)})
+		cancel()
+		if fault == nil || !strings.Contains(fault.Error(), "cancelled") {
+			t.Fatalf("%s: got fault %v, want a cancellation fault", entry, fault)
+		}
+	}
+}

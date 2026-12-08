@@ -530,6 +530,48 @@ private {
     o = Outer(inner: Inner(n: k, tags: ["a", "b"]), name: "outer");
     return [o.inner.n, o.inner.tags.length(), o.name.length(), Outer(inner: o.inner, name: "x").inner.n + 1];
 }`}, "f", map[string]Value{"k": Int(7)}},
+		// ADR 0161 §3: typed code, and where it meets code that isn't.
+		{"a ? inside arithmetic", []string{`conversion f(rs: List<Result<int, string>>) -> Result<int, string> {
+    total: int = 0;
+    for (r in rs) {
+        total = total + (r?) * 2;
+    }
+    return Ok(total);
+}`}, "f", map[string]Value{"rs": List{Elems: []Value{Result{Ok: true, Value: Int(3)}, Result{Ok: false, Value: Str("bad")}, Result{Ok: true, Value: Int(4)}}}}},
+		{"a ? inside a condition", []string{`conversion f(r: Result<int, string>, s: Result<bool, string>) -> Result<string, string> {
+    i: int = 0;
+    while (i < (r?) && !(s?)) {
+        i = i + 1;
+    }
+    if (i > (r?) - 1) {
+        return Ok("ran ${i}");
+    }
+    return Ok("short");
+}`}, "f", map[string]Value{"r": Result{Ok: true, Value: Int(4)}, "s": Result{Ok: false, Value: Str("no")}}},
+		{"bool locals", []string{`rule f(n: int, flag: bool) -> List<string> {
+    done: bool = false;
+    i: int = 0;
+    seen = !flag;
+    while (!done) {
+        i = i + 1;
+        done = i >= n || (flag && i == 2);
+        both = done == seen;
+    }
+    return ["${i}", "${done}", "${seen}", "${done != flag}"];
+}`}, "f", map[string]Value{"n": Int(5), "flag": Bool(true)}},
+		{"an int parameter passed on", []string{`conversion f(n: int, x: float) -> List<string> {
+    return ["${g(n)}", "${g(n + 1)}", "${h(x)}", "${n}"];
+}
+
+private {
+    g(m: int) -> int {
+        return m;
+    }
+
+    h(y: float) -> float {
+        return y * 2.0;
+    }
+}`}, "f", map[string]Value{"n": Int(1 << 40), "x": Float(0.75)}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

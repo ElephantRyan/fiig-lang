@@ -25,9 +25,9 @@ type cseg struct {
 	literal syntax.Expr
 	litLen  int64
 	size    *csize
-	// slot is the slot its name binds, -1 for `_` or a literal.
-	slot int
-	name string
+	// local is the local its name binds; at is -1 for `_` or a literal.
+	local rlocal
+	name  string
 }
 
 // A patVal is what a segment read: an int, or a bytes or utf8 view.
@@ -44,7 +44,7 @@ func compileBytesPattern(p *syntax.BytesPattern, r *resolver) *cpattern {
 	// Each name read so far and its segment's position, for sizes.
 	at := map[string]int{}
 	for i, seg := range p.Segments {
-		c := cseg{enc: seg.Encoding, literal: seg.Literal, slot: -1, name: seg.Name}
+		c := cseg{enc: seg.Encoding, literal: seg.Literal, local: rlocal{at: -1}, name: seg.Name}
 		if seg.Encoding.Kind != syntax.SegInt {
 			switch {
 			case seg.Encoding.Size != nil:
@@ -54,7 +54,7 @@ func compileBytesPattern(p *syntax.BytesPattern, r *resolver) *cpattern {
 			}
 		}
 		if seg.Literal == nil && seg.Name != "_" && seg.Name != "" {
-			c.slot = r.slotOf(seg.Name)
+			c.local = r.find(seg.Name)
 			at[seg.Name] = i
 		}
 		out.segs[i] = c
@@ -202,13 +202,16 @@ func (p *cpattern) match(v Value, env *Env) bool {
 		return false
 	}
 	for i, seg := range p.segs {
-		if seg.slot < 0 {
+		if seg.local.at < 0 {
 			continue
 		}
-		if pv := read[i]; pv.isInt {
-			env.slots[seg.slot] = binding{name: seg.name, n: pv.n, isInt: true}
-		} else {
-			env.slots[seg.slot] = binding{name: seg.name, v: pv.v}
+		switch pv := read[i]; {
+		case inNums(seg.local.lane):
+			env.nums[seg.local.at] = pv.n
+		case pv.isInt:
+			env.slots[seg.local.at] = binding{name: seg.name, n: pv.n, isInt: true}
+		default:
+			env.slots[seg.local.at] = binding{name: seg.name, v: pv.v}
 		}
 	}
 	return true

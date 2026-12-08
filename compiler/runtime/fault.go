@@ -26,6 +26,11 @@ type Fault struct {
 	// program may opt in to handling (ADR 0087 §2); a call that opted in
 	// returns it as Err(DatabaseConflict...) instead of faulting.
 	Conflict *Conflict
+	// early marks no fault but an early return of returned, from typed
+	// code, which has no other way to say one (ADR 0161 §3); untyped
+	// turns it back into one before it leaves compiled code.
+	early    bool
+	returned Value
 }
 
 func Faultf(format string, args ...any) *Fault {

@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"sync/atomic"
 
 	"fiig-lang/compiler/syntax"
 	"fiig-lang/compiler/types"
@@ -29,10 +30,15 @@ type scope struct {
 
 // callInfo is what a declaration call puts in its context: the scope its
 // body resolves names in, and its call depth (ADR 0054 §6), in one value
-// so a call adds one context layer rather than two (ADR 0115 §5).
+// so a call adds one context layer rather than two (ADR 0115 §5). stop
+// is the flag its compiled code checks, and stopDone the Done it
+// watches, so a call under the same cancellation shares it (ADR 0161
+// §4).
 type callInfo struct {
-	sc    scope
-	depth int
+	sc       scope
+	depth    int
+	stop     *atomic.Bool
+	stopDone <-chan struct{}
 }
 
 type callKey struct{}
@@ -46,33 +52,44 @@ type callFrame struct {
 	env  Env
 	args [frameArgs]Value
 	// body is the compiled body the call runs, nil when bodies are
-	// walked; its locals are env's slots (ADR 0154 tier 1).
+	// walked; its locals are env's slots (ADR 0154 tier 1) and nums (ADR
+	// 0161 §2).
 	body *cbody
+	// state and stopped are env's frame state and, when the call watches
+	// its context itself, its stop flag (ADR 0161 §3-§4).
+	state   frameState
+	stopped atomic.Bool
 }
 
 const frameArgs = 4
 
-// Frames that hold their slots, so a call's frame and its locals are
-// one allocation sized to the body (ADR 0154 tier 1).
+// Frames that hold their slots and nums, so a call's frame and its
+// locals are one allocation sized to the body (ADR 0154 tier 1, ADR 0161
+// §2), by whichever of the two it needs more of.
 type (
 	frame1 struct {
 		callFrame
+		nums  [1]int64
 		store [1]binding
 	}
 	frame2 struct {
 		callFrame
+		nums  [2]int64
 		store [2]binding
 	}
 	frame4 struct {
 		callFrame
+		nums  [4]int64
 		store [4]binding
 	}
 	frame8 struct {
 		callFrame
+		nums  [8]int64
 		store [8]binding
 	}
 	frame16 struct {
 		callFrame
+		nums  [16]int64
 		store [16]binding
 	}
 )
@@ -86,37 +103,37 @@ func (in *Interp) newCallFrame(decl syntax.Decl, n int) (*callFrame, []Value) {
 			body = in.compiledBody(params, b)
 		}
 	}
-	size := 0
+	size, nums := 0, 0
 	if body != nil {
-		size = body.size
+		size, nums = body.size, body.nums
 	}
 	var fr *callFrame
-	switch {
-	case size == 0:
+	switch need := max(size, nums); {
+	case need == 0:
 		fr = &callFrame{}
-	case size <= 1:
+	case need <= 1:
 		f := &frame1{}
 		fr = &f.callFrame
-		fr.env.slots = f.store[:size]
-	case size <= 2:
+		fr.env.slots, fr.env.nums = f.store[:size], f.nums[:nums]
+	case need <= 2:
 		f := &frame2{}
 		fr = &f.callFrame
-		fr.env.slots = f.store[:size]
-	case size <= 4:
+		fr.env.slots, fr.env.nums = f.store[:size], f.nums[:nums]
+	case need <= 4:
 		f := &frame4{}
 		fr = &f.callFrame
-		fr.env.slots = f.store[:size]
-	case size <= 8:
+		fr.env.slots, fr.env.nums = f.store[:size], f.nums[:nums]
+	case need <= 8:
 		f := &frame8{}
 		fr = &f.callFrame
-		fr.env.slots = f.store[:size]
-	case size <= 16:
+		fr.env.slots, fr.env.nums = f.store[:size], f.nums[:nums]
+	case need <= 16:
 		f := &frame16{}
 		fr = &f.callFrame
-		fr.env.slots = f.store[:size]
+		fr.env.slots, fr.env.nums = f.store[:size], f.nums[:nums]
 	default:
 		fr = &callFrame{}
-		fr.env.slots = make([]binding, size)
+		fr.env.slots, fr.env.nums = make([]binding, size), make([]int64, nums)
 	}
 	fr.body = body
 	if body != nil {

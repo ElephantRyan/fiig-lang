@@ -202,6 +202,13 @@ func compileDeclCall(e *syntax.CallExpr, name string, args []cexpr, fallback cex
 // evalCall, which reads a capability, a group, or a prelude group by name.
 func compileMethodCall(e *syntax.CallExpr, target, method string, args []cexpr, fallback cexpr, r *resolver) cexpr {
 	at, named, site := r.slotOf(target), hasNamedArg(e.Args), new(atomic.Pointer[methodSite])
+	if l := r.find(target); inNums(l.lane) {
+		// An int, a float or a bool, in nums (ADR 0161 §2).
+		at, lane := l.at, l.lane
+		return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+			return builtinCall(in, ctx, env, e, boxLane(lane, env.nums[at]), method, args, named, site)
+		}
+	}
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
 		b := env.local(at, target)
 		if b == nil {

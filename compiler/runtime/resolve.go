@@ -17,14 +17,32 @@ import (
 // are two slots, as they are two bindings. A scope's slots are free again
 // once it closes, so sibling blocks share them, and a call's frame holds
 // as many as are ever open at once.
+//
+// ADR 0161 §2: a local the checker gave a number lane gets an entry in
+// the frame's nums instead, numbered and freed the same way.
 type resolver struct {
 	scopes []*rscope
 	next   int
 	// size is the most slots ever open at once: the frame a call needs.
 	size int
+	// nextNum and nums are next and size for nums.
+	nextNum int
+	nums    int
+	// params is the parameter each of the first nums holds, by its index
+	// in nums: the root scope binds the parameters first and closes last.
+	params []int
 	// lanes are the checker's for the body being compiled (ADR 0161 §1);
 	// nil for a tree never checked, which compiles every node as a value.
 	lanes *syntax.Lanes
+}
+
+// An rlocal is a local the resolver has bound: its lane, and its index in
+// the frame's nums when that is a number's lane, else in its slots. at is
+// -1 for a name no open scope binds.
+type rlocal struct {
+	at           int
+	lane         syntax.Lane
+	reassignable bool
 }
 
 // strictLanes makes a node of a checked body that the checker recorded no
@@ -68,67 +86,90 @@ func spanStart(e syntax.Expr) lexer.Pos {
 
 // An rscope is one compiled scope being resolved.
 type rscope struct {
-	names        *scopeNames
-	reassignable []bool
-	start        int
+	names    *scopeNames
+	start    int
+	startNum int
 }
 
 // open begins a scope and returns its names, filled in as it binds.
 func (r *resolver) open() *scopeNames {
-	s := &rscope{names: &scopeNames{}, start: r.next}
+	s := &rscope{names: &scopeNames{}, start: r.next, startNum: r.nextNum}
 	r.scopes = append(r.scopes, s)
 	return s.names
 }
 
-// close ends the innermost scope, freeing its slots.
+// close ends the innermost scope, freeing its slots and nums.
 func (r *resolver) close() {
 	s := r.scopes[len(r.scopes)-1]
 	r.scopes = r.scopes[:len(r.scopes)-1]
-	r.next = s.start
+	r.next, r.nextNum = s.start, s.startNum
 }
 
 // declare binds name, bound by the node at at, in the innermost scope and
-// returns its slot: the one it already has there, if it has one.
-func (r *resolver) declare(at lexer.Pos, name string, reassignable bool) int {
-	r.localLane(at, name, true)
-	return r.declareSlot(name, reassignable)
+// returns it: the entry it already has there, if it has one in its lane.
+func (r *resolver) declare(at lexer.Pos, name string, reassignable bool) rlocal {
+	return r.declareIn(name, r.localLane(at, name, true), reassignable)
 }
 
-func (r *resolver) declareSlot(name string, reassignable bool) int {
-	s := r.scopes[len(r.scopes)-1]
-	for i, n := range s.names.names {
-		if n == name {
-			s.reassignable[i] = reassignable
-			return s.names.slots[i]
-		}
+// declareIn is declare for a local whose lane is known.
+func (r *resolver) declareIn(name string, lane syntax.Lane, reassignable bool) rlocal {
+	s := r.scopes[len(r.scopes)-1].names
+	if j := s.find(name); j >= 0 && inNums(s.lanes[j]) == inNums(lane) && (!inNums(lane) || s.lanes[j] == lane) {
+		s.reassignable[j] = reassignable
+		return rlocal{at: s.slots[j], lane: s.lanes[j], reassignable: reassignable}
 	}
-	slot := r.next
-	r.next++
-	r.size = max(r.size, r.next)
-	s.names.names = append(s.names.names, name)
-	s.names.slots = append(s.names.slots, slot)
+	var at int
+	if inNums(lane) {
+		at = r.nextNum
+		r.nextNum++
+		r.nums = max(r.nums, r.nextNum)
+	} else {
+		at = r.next
+		r.next++
+		r.size = max(r.size, r.next)
+	}
+	s.names = append(s.names, name)
+	s.slots = append(s.slots, at)
+	s.lanes = append(s.lanes, lane)
 	s.reassignable = append(s.reassignable, reassignable)
-	return slot
+	return rlocal{at: at, lane: lane, reassignable: reassignable}
 }
 
-// find is name's slot in the innermost scope that binds it, and whether
-// that binding is reassignable; -1 when no open scope binds it.
-func (r *resolver) find(name string) (int, bool) {
+// find is the local name resolves to: the innermost open scope's that
+// binds it, or one with at -1.
+func (r *resolver) find(name string) rlocal {
 	for i := len(r.scopes) - 1; i >= 0; i-- {
-		s := r.scopes[i]
-		for j, n := range s.names.names {
-			if n == name {
-				return s.names.slots[j], s.reassignable[j]
-			}
+		s := r.scopes[i].names
+		if j := s.find(name); j >= 0 {
+			return rlocal{at: s.slots[j], lane: s.lanes[j], reassignable: s.reassignable[j]}
 		}
 	}
-	return -1, false
+	return rlocal{at: -1}
 }
 
-// slotOf is find's slot alone.
+// slotOf is the slot of the local name resolves to, or -1 when it has
+// none: no open scope binds it, or it lives in nums. Code that reads a
+// local through its slot finds one in nums by name, as the tree walk
+// does; code on a hot path reads it with find.
 func (r *resolver) slotOf(name string) int {
-	i, _ := r.find(name)
-	return i
+	l := r.find(name)
+	if inNums(l.lane) {
+		return -1
+	}
+	return l.at
+}
+
+// paramOf is the parameter the local l is, or -1.
+func (r *resolver) paramOf(l rlocal) int {
+	if inNums(l.lane) && l.at < len(r.params) {
+		return r.params[l.at]
+	}
+	return -1
+}
+
+// isLocal is whether an open scope binds name.
+func (r *resolver) isLocal(name string) bool {
+	return r.find(name).at >= 0
 }
 
 // declarePattern binds every name p may bind, in the innermost scope. A
@@ -139,8 +180,7 @@ func (r *resolver) declarePattern(p syntax.Pattern) {
 	switch p := p.(type) {
 	case *syntax.NamePattern:
 		if len(p.Path) == 1 && p.Path[0] != "None" {
-			r.localLane(p.Start, p.Path[0], false)
-			r.declareSlot(p.Path[0], false)
+			r.declareIn(p.Path[0], r.localLane(p.Start, p.Path[0], false), false)
 		}
 	case *syntax.ConstructorPattern:
 		for _, a := range p.Args {
