@@ -139,6 +139,14 @@ so a program migrates once per release, and each is listed under
   time and 24% less memory (16.3 KB to 12.4 KB). Nothing in a program
   changes. In Go, `runtime.Record`'s fields are now methods (`TypeName()`,
   `Field`, `Get`, `With`, …), and a record is built with `NewRecord`.
+- **Drivers written in fiig allocate less** (fiig-bench G7). `Socket.read`
+  reads into one buffer per connection and returns a copy of what arrived,
+  where it made and kept a 64 KB buffer every read; an enum variant is
+  built without maps of its arguments; and a call into a formulas group
+  finds its member once rather than on every call. A Postgres query
+  allocates a third as much (one row, 103 KB to 36 KB) and runs 25 to 30%
+  faster; served under load, fiig-bench's database scenario answers 12 to
+  15% more requests. Nothing in a program changes.
 
 ## v0.1.0-alpha.4.2.1 (2026-12-03)
 
