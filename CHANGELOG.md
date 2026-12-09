@@ -147,6 +147,14 @@ so a program migrates once per release, and each is listed under
   allocates a third as much (one row, 103 KB to 36 KB) and runs 25 to 30%
   faster; served under load, fiig-bench's database scenario answers 12 to
   15% more requests. Nothing in a program changes.
+- **A call reuses its frame** (fiig-bench G7). A compiled body's frame,
+  which holds its locals and first arguments, goes back to the body when
+  the call returns, and the next call takes it; only the call's small
+  context layer is new each time, since Go code a call hands its context
+  to may keep it. Calls run 14% faster, enum-building 24% and murmur2 17%,
+  each allocating 68 to 79% fewer bytes; a Postgres query allocates about
+  half as much again (one row 35 to 19 KB, 20 rows 174 to 91 KB) and a
+  20-row one runs 23% faster. Nothing in a program changes.
 
 ## v0.1.0-alpha.4.2.1 (2026-12-03)
 

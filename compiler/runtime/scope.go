@@ -42,18 +42,23 @@ type callInfo struct {
 
 type callKey struct{}
 
-// callFrame is what one declaration call allocates, as one allocation
-// (ADR 0115 §3, §5): the context layer carrying its scope and depth, its
-// body's root scope, and room for its first arguments. Nothing holds a
-// frame past its call, since fiig has no closures.
+// callFrame is what one declaration call uses (ADR 0115 §3, §5): the
+// context layer carrying its scope and depth, its body's root scope, and
+// room for its first arguments. Nothing in fiig holds a frame past its
+// call, since fiig has no closures, so a compiled body's frames are
+// reused (fiig-bench G7). The context layer is the exception: Go code the
+// call hands it to may keep it (database/sql's rows watch it until they
+// close), so each call allocates its own.
 //
 // ADR 0161 §3: the frame is also what a compiled scope's typed code
-// reads besides its locals, through Env.call: the Interp, the context
-// (its callCtx), the stop flag (in its callInfo), and the arguments as
-// passed, whose boxed values a number parameter passed on reuses. The
-// Interp is its body's, which is compiled for one.
+// reads besides its locals, through Env.call: the Interp, the context,
+// the stop flag (its context's, kept here too so a loop reads it without
+// going through the context), and the arguments as passed, whose boxed
+// values a number parameter passed on reuses. The Interp is its body's,
+// which is compiled for one.
 type callFrame struct {
-	callCtx
+	ctx  *callCtx
+	stop *stopFlag
 	env  Env
 	args [frameArgs]Value
 	// body is the compiled body the call runs, nil when bodies are
@@ -170,6 +175,12 @@ func (in *Interp) newCallFrame(decl syntax.Decl, n int) (*callFrame, []Value) {
 	}
 	size, nums := 0, 0
 	if body != nil {
+		if fr, ok := body.frames.Get().(*callFrame); ok {
+			if n <= frameArgs {
+				return fr, fr.args[:n]
+			}
+			return fr, make([]Value, n)
+		}
 		size, nums = body.size, body.nums
 	}
 	var fr *callFrame
@@ -199,6 +210,25 @@ func (in *Interp) newCallFrame(decl syntax.Decl, n int) (*callFrame, []Value) {
 		return fr, fr.args[:n]
 	}
 	return fr, make([]Value, n)
+}
+
+// release gives fr back to its body for another call to reuse, once its
+// caller has read what the call returned (fiig-bench G7): fiig has no
+// closures and a concurrent expression waits for its bodies. Its locals,
+// arguments and context are cleared so it keeps nothing alive; its child
+// scopes are kept, which scratch resets as it hands them out. A frame
+// the tree walk runs isn't reused.
+func (fr *callFrame) release() {
+	body := fr.body
+	if body == nil {
+		return
+	}
+	clear(fr.env.slots)
+	fr.env.vars = nil
+	fr.args = [frameArgs]Value{}
+	fr.ctx, fr.stop = nil, nil
+	fr.ret = 0
+	body.frames.Put(fr)
 }
 
 // slotFrame is a frame for size slots and no nums, 1 to 16.

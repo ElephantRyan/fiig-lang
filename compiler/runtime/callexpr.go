@@ -297,6 +297,7 @@ func (in *Interp) callDeclInPackageWith(ctx context.Context, pkg *types.Package,
 		ctx = WithDomain(ctx, pkg.Path)
 	}
 	v, f := in.callDeclValues(ctx, packageScope(pkg), alias+"."+field, decl, supplied, fr)
+	fr.release()
 	if f != nil {
 		return nil, false, f
 	}
@@ -322,6 +323,7 @@ func (in *Interp) evalDeclCallWith(ctx context.Context, sc scope, name string, d
 		return early, earlyReturn, fault
 	}
 	v, f := in.callDeclValues(ctx, sc, name, decl, supplied, fr)
+	fr.release()
 	if f != nil {
 		return nil, false, f
 	}

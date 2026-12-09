@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"fiig-lang/compiler/syntax"
@@ -63,12 +64,15 @@ type cbody struct {
 	// in is the Interp it is compiled for, which typed code hands nodes
 	// that aren't typed to (ADR 0161 §3).
 	in *Interp
+	// frames are frames for calls of it that have returned, for the next
+	// call to reuse (fiig-bench G7).
+	frames sync.Pool
 }
 
 // run is evalBlock. Each statement first checks the stop flag (ADR 0161
 // §4).
 func (b *cblock) run(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
-	stop := env.call.info.stop
+	stop := env.call.stop
 	for _, s := range b.stmts {
 		if stop.set.Load() {
 			return nil, false, env.cancelled()
@@ -342,7 +346,7 @@ func compileWhile(s *syntax.WhileStmt, r *resolver) cstmt {
 		if body.names != nil {
 			bodyEnv = env.scratch(body.names)
 		}
-		stop := env.call.info.stop
+		stop := env.call.stop
 		for {
 			// ADR 0059 §4, read as a flag (ADR 0161 §4).
 			if stop.set.Load() {
@@ -389,7 +393,7 @@ func compileFor(s *syntax.ForStmt, r *resolver) cstmt {
 	// (ADR 0065 §7, ADR 0148), with `_` left unbound.
 	pairs := func(in *Interp, ctx context.Context, env *Env, entries []pair) (Value, bool, *Fault) {
 		bodyEnv := env.scratch(names)
-		stop := env.call.info.stop
+		stop := env.call.stop
 		for _, en := range entries {
 			if stop.set.Load() {
 				return nil, false, bodyEnv.cancelled()
@@ -431,7 +435,7 @@ func compileFor(s *syntax.ForStmt, r *resolver) cstmt {
 		}
 		// One scope for the variable and the body, emptied each iteration.
 		bodyEnv := env.scratch(names)
-		stop := env.call.info.stop
+		stop := env.call.stop
 		for i := range count {
 			// ADR 0059 §4, read as a flag (ADR 0161 §4).
 			if stop.set.Load() {

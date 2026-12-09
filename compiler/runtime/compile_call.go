@@ -280,10 +280,12 @@ func (s *declSite) call(in *Interp, ctx context.Context, env *Env) (v Value, n i
 		vals[j] = v
 	}
 	v, fault = in.callDeclLanes(ctx, in.localScope(sc, s.name), s.name, decl, vals, fr)
+	n = fr.ret
+	fr.release()
 	if fault != nil {
 		return nil, 0, false, fault
 	}
-	return v, fr.ret, false, nil
+	return v, n, false, nil
 }
 
 // value is the call where a Value is wanted.
@@ -343,7 +345,7 @@ type groupMember struct {
 // callee returned it so.
 func (s *declSite) num(lane syntax.Lane) cnum {
 	return func(env *Env) (int64, *Fault) {
-		v, n, earlyReturn, fault := s.call(env.call.body.in, &env.call.callCtx, env)
+		v, n, earlyReturn, fault := s.call(env.call.body.in, env.call.ctx, env)
 		if fault != nil {
 			return 0, fault
 		}

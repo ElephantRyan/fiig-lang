@@ -93,22 +93,23 @@ func watch(ctx context.Context, shared *stopFlag) (stop *stopFlag, release func(
 // body, and none), and a stop flag shared with around's when ctx's
 // cancellation is the same. release ends the watch, if one began.
 func (e *Env) runUnder(ctx context.Context, body *cbody, around *Env) (release func() bool) {
-	fr := &callFrame{callCtx: callCtx{Context: ctx, info: callInfo{forward: true}, done: ctx.Done()}, body: body}
+	fr := &callFrame{ctx: &callCtx{Context: ctx, info: callInfo{forward: true}, done: ctx.Done()}, body: body}
 	var shared *stopFlag
 	if around != nil {
 		fr.body, fr.args = around.call.body, around.call.args
-		shared = around.call.info.stop
+		shared = around.call.stop
 	} else if c, ok := ctx.Value(callKey{}).(*callInfo); ok {
 		shared = c.stop
 	}
-	fr.info.stop, release = watch(ctx, shared)
+	fr.ctx.info.stop, release = watch(ctx, shared)
+	fr.stop = fr.ctx.info.stop
 	e.call = fr
 	return release
 }
 
 // cancelled is the fault for compiled code that found its stop flag set.
 func (e *Env) cancelled() *Fault {
-	return Faultf("cancelled: %v", e.call.Err())
+	return Faultf("cancelled: %v", e.call.ctx.Err())
 }
 
 // binding is one name in a scope. reassignable marks one declared with a

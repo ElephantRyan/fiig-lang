@@ -256,9 +256,9 @@ func (in *Interp) callDeclLanes(ctx context.Context, sc scope, displayName strin
 	}
 	// The frame's context layer carries both the depth and the scope, and
 	// its root scope is the body's (ADR 0115 §3, §5).
-	fr.callCtx = callCtx{Context: ctx, info: callInfo{sc: sc, depth: depth}, done: ctx.Done()}
+	fr.ctx = &callCtx{Context: ctx, info: callInfo{sc: sc, depth: depth}, done: ctx.Done()}
 	outer := ctx
-	ctx = &fr.callCtx
+	ctx = fr.ctx
 	env := &fr.env
 	// ADR 0154 tier 1: a compiled body's locals are slots in the frame,
 	// and its numbers nums (ADR 0161 §2); newCallFrame set them up.
@@ -272,7 +272,8 @@ func (in *Interp) callDeclLanes(ctx context.Context, sc scope, displayName strin
 		// flag shared with the caller's when they watch the same
 		// cancellation, and the arguments as passed in its own array.
 		var release func() bool
-		fr.info.stop, release = watch(outer, shared)
+		fr.ctx.info.stop, release = watch(outer, shared)
+		fr.stop = fr.ctx.info.stop
 		if release != nil {
 			defer release()
 		}
@@ -280,8 +281,8 @@ func (in *Interp) callDeclLanes(ctx context.Context, sc scope, displayName strin
 		if n := len(args); n > 0 && n <= frameArgs && &args[0] != &fr.args[0] {
 			copy(fr.args[:], args)
 		}
-	} else if shared != nil && shared.done == fr.done {
-		fr.info.stop = shared
+	} else if shared != nil && shared.done == fr.ctx.done {
+		fr.ctx.info.stop = shared
 	}
 	for i, p := range params {
 		v := args[i]
