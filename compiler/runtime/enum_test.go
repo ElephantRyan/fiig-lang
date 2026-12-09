@@ -3,6 +3,8 @@ package runtime
 import (
 	"context"
 	"testing"
+
+	"fiig-lang/compiler/syntax"
 )
 
 // ADR 0046: header constants and key lookups at runtime.
@@ -107,5 +109,30 @@ func TestCorpusDeductions(t *testing.T) {
 		if fault != nil || got != Str(c.want) {
 			t.Errorf("deductionFileName(%s) = %v, %v; want %s", c.raw, got, fault, c.want)
 		}
+	}
+}
+
+// variantFields places each argument in its field without a map: a named
+// one by name, a positional one in the first field not yet taken.
+func TestVariantFieldsPlacesNamedAndPositionalArguments(t *testing.T) {
+	variant := syntax.EnumVariant{Name: "Invalid", Fields: []syntax.Field{{Name: "field"}, {Name: "reason"}, {Name: "code"}}}
+	args := []syntax.Arg{{Name: "reason"}, {}, {}}
+	vals := []Value{Str("too short"), Str("name"), Int(3)}
+	eval := func(i int) (Value, bool, *Fault) { return vals[i], false, nil }
+	got, _, _, fault := variantFields(variant, args, eval)
+	if fault != nil {
+		t.Fatal(fault)
+	}
+	want := []Value{Str("name"), Str("too short"), Int(3)}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("fields = %v, want %v", got, want)
+		}
+	}
+	if _, _, _, fault := variantFields(variant, []syntax.Arg{{Name: "colour"}}, eval); fault == nil {
+		t.Error("an unknown name: no fault")
+	}
+	if _, _, _, fault := variantFields(variant, []syntax.Arg{{}, {}, {}, {}}, func(int) (Value, bool, *Fault) { return Int(1), false, nil }); fault == nil {
+		t.Error("too many arguments: no fault")
 	}
 }

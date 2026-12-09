@@ -75,11 +75,16 @@ type connHandle struct {
 	// host and port are what connect was given, and tlsName the server
 	// name TLS was verified for, "" before any: the key Socket.keep files
 	// the connection under (ADR 0109 §2).
-	host       string
-	port       int
-	tlsName    string
-	owner      *resourceOwner
-	readMu     sync.Mutex
+	host    string
+	port    int
+	tlsName string
+	owner   *resourceOwner
+	readMu  sync.Mutex
+	// readBuf is what read reads into, made on the first read and kept,
+	// under readMu: a read returns a copy of what arrived, so a program's
+	// bytes don't keep 64 KB alive, and a pooled connection doesn't make
+	// another 64 KB each read (fiig-bench G7).
+	readBuf    []byte
 	writeMu    sync.Mutex
 	stateMu    sync.Mutex
 	t          Transport
@@ -383,11 +388,14 @@ func read(ctx context.Context, h *connHandle) (Value, *Fault) {
 	}
 	stop := unblockOnDone(ctx, t)
 	defer stop()
-	buf := make([]byte, maxRead)
+	if h.readBuf == nil {
+		h.readBuf = make([]byte, maxRead)
+	}
+	buf := h.readBuf
 	for {
 		n, err := t.Read(buf)
 		if n > 0 {
-			return Result{Ok: true, Value: Bytes{B: buf[:n:n]}}, nil
+			return Result{Ok: true, Value: Bytes{B: append([]byte(nil), buf[:n]...)}}, nil
 		}
 		if err != nil {
 			h.markFailed()

@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 
@@ -478,19 +479,50 @@ func (in *Interp) constructEnumWith(ctx context.Context, enumDecl *syntax.EnumDe
 		}
 		return EnumValue{TypeName: enumName, Variant: variant.Name, Consts: consts, Decl: enumDecl}, false, nil
 	}
-	supplied, early, earlyReturn, fault := argsSupplied(args, fieldNames(variant.Fields), eval)
+	fields, early, earlyReturn, fault := variantFields(variant, args, eval)
 	if fault != nil || earlyReturn {
 		return early, earlyReturn, fault
 	}
-	fields := make([]Value, len(variant.Fields))
 	for i, f := range variant.Fields {
-		v, ok := supplied[f.Name]
-		if !ok {
+		if fields[i] == nil {
 			return nil, false, Faultf("%s.%s requires field %q", enumName, variant.Name, f.Name)
 		}
-		fields[i] = v
 	}
 	return EnumValue{TypeName: enumName, Variant: variant.Name, Fields: fields, Decl: enumDecl}, false, nil
+}
+
+// variantFields evaluates args in order into variant's fields, as
+// argsSupplied would, but straight into their places: a named argument
+// into its field, a positional one into the first not yet taken. A field
+// no argument supplies is nil. A variant's fields are few, so finding one
+// by name is a scan, and nothing is allocated but the fields themselves
+// (fiig-bench G7).
+func variantFields(variant syntax.EnumVariant, args []syntax.Arg, eval argEval) ([]Value, Value, bool, *Fault) {
+	fields := make([]Value, len(variant.Fields))
+	next := 0
+	for i, a := range args {
+		v, earlyReturn, fault := eval(i)
+		if fault != nil || earlyReturn {
+			return nil, v, earlyReturn, fault
+		}
+		if a.Name != "" {
+			j := slices.IndexFunc(variant.Fields, func(f syntax.Field) bool { return f.Name == a.Name })
+			if j < 0 {
+				return nil, nil, false, Faultf("no parameter named %q", a.Name)
+			}
+			fields[j] = v
+			continue
+		}
+		for next < len(fields) && fields[next] != nil {
+			next++
+		}
+		if next >= len(fields) {
+			return nil, nil, false, Faultf("too many arguments")
+		}
+		fields[next] = v
+		next++
+	}
+	return fields, nil, false, nil
 }
 
 // evalCopy implements `copy(base, field: value, ...)` (docs/specification/
@@ -671,12 +703,4 @@ func placeArgs(subject string, params []string, required int, args []syntax.Arg,
 		placed[i] = vals[ai]
 	}
 	return placed, nil
-}
-
-func fieldNames(fields []syntax.Field) []string {
-	names := make([]string, len(fields))
-	for i, f := range fields {
-		names[i] = f.Name
-	}
-	return names
 }

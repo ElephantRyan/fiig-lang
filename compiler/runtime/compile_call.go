@@ -101,7 +101,8 @@ func compileCall(e *syntax.CallExpr, r *resolver) cexpr {
 		}
 		switch target := callee.Target.(type) {
 		case *syntax.Ident:
-			return compileMethodCall(e, target.Name, callee.Field, args, compileQualified(e, callee, args), r)
+			qualified := compileGroupCall(e, target.Name, callee.Field, args, compileQualified(e, callee, args), r)
+			return compileMethodCall(e, target.Name, callee.Field, args, qualified, r)
 		case *syntax.BytesLit, *syntax.CallExpr, *syntax.ListLit, *syntax.ParenExpr, *syntax.StringLit:
 			return compileValueMethodCall(e, compileExpr(target, r), callee.Field, args, r)
 		case *syntax.FieldAccess:
@@ -191,18 +192,30 @@ func declSiteOf(e *syntax.CallExpr, r *resolver) *declSite {
 	case "Ok", "Err", "copy", "append", types.HttpResponseName, "calls":
 		return nil
 	}
-	site := &declSite{e: e, name: callee.Name, args: make([]carg, len(e.Args))}
+	site := newDeclSite(e, callee.Name, nil, r)
+	site.fallback = func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+		return in.evalCall(ctx, e, env)
+	}
+	return site
+}
+
+// newDeclSite is a site calling name with e's arguments, each compiled for
+// its lane. compiled, when not nil, is e's arguments compiled as values
+// already, which the site uses rather than compiling them again.
+func newDeclSite(e *syntax.CallExpr, name string, compiled []cexpr, r *resolver) *declSite {
+	site := &declSite{e: e, name: name, args: make([]carg, len(e.Args))}
 	for i, a := range e.Args {
 		lane := r.exprLane(a.Value)
 		if _, isConst := constValue(a.Value); isConst || !inNums(lane) {
-			site.args[i].val = compileExpr(a.Value, r)
+			if compiled != nil {
+				site.args[i].val = compiled[i]
+			} else {
+				site.args[i].val = compileExpr(a.Value, r)
+			}
 		}
 		if inNums(lane) {
 			site.args[i].num, site.args[i].lane = lanedNum(a.Value, lane, r), lane
 		}
-	}
-	site.fallback = func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
-		return in.evalCall(ctx, e, env)
 	}
 	return site
 }
@@ -233,9 +246,16 @@ func (s *declSite) call(in *Interp, ctx context.Context, env *Env) (v Value, n i
 		v, earlyReturn, fault = s.fallback(in, ctx, env)
 		return v, 0, earlyReturn, fault
 	}
+	return s.invoke(in, ctx, env, in.localScope(sc, s.name), s.name, decl)
+}
+
+// invoke calls decl, running in sc, with s's arguments placed straight into
+// its frame: its value, which is numReturn when the callee returned the
+// number n unboxed.
+func (s *declSite) invoke(in *Interp, ctx context.Context, env *Env, sc scope, name string, decl syntax.Decl) (v Value, n int64, earlyReturn bool, fault *Fault) {
 	params, _, _, ok := callableShape(decl)
 	if !ok {
-		return nil, 0, false, Faultf("%q is not callable", s.name)
+		return nil, 0, false, Faultf("%q is not callable", name)
 	}
 	fr, vals := in.newCallFrame(decl, len(params))
 	body := fr.body
@@ -278,7 +298,7 @@ func (s *declSite) call(in *Interp, ctx context.Context, env *Env) (v Value, n i
 		}
 		vals[j] = v
 	}
-	v, fault = in.callDeclLanes(ctx, in.localScope(sc, s.name), s.name, decl, vals, fr)
+	v, fault = in.callDeclLanes(ctx, sc, name, decl, vals, fr)
 	if fault != nil {
 		return nil, 0, false, fault
 	}
@@ -288,12 +308,56 @@ func (s *declSite) call(in *Interp, ctx context.Context, env *Env) (v Value, n i
 // value is the call where a Value is wanted.
 func (s *declSite) value() cexpr {
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
-		v, n, earlyReturn, fault := s.call(in, ctx, env)
-		if r, ok := v.(numReturn); ok {
-			return boxLane(syntax.Lane(r), n), false, nil
-		}
-		return v, earlyReturn, fault
+		return boxed(s.call(in, ctx, env))
 	}
+}
+
+// boxed is a call's result where a Value is wanted: a number the callee
+// returned unboxed, boxed.
+func boxed(v Value, n int64, earlyReturn bool, fault *Fault) (Value, bool, *Fault) {
+	if r, ok := v.(numReturn); ok {
+		return boxLane(syntax.Lane(r), n), false, nil
+	}
+	return v, earlyReturn, fault
+}
+
+// compileGroupCall is `group.member(args)` for a target that isn't a local:
+// when target names a formulas group, the member is called as a bare
+// call is, its arguments straight into its frame, rather than through
+// evalQualifiedCall, which finds the group and the member by name and
+// builds the call's name on every call (fiig-bench G7). Anything else
+// target names goes to qualified.
+func compileGroupCall(e *syntax.CallExpr, target, member string, args []cexpr, qualified cexpr, r *resolver) cexpr {
+	switch target {
+	case types.MathGroup, types.CryptoGroup, types.CompressGroup, types.JsonGroup:
+		return qualified
+	}
+	site, name := newDeclSite(e, member, args, r), target+"."+member
+	last := new(atomic.Pointer[groupMember])
+	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+		g, sc, ok := in.formulasGroup(in.scope(ctx), target)
+		if !ok {
+			return qualified(in, ctx, env)
+		}
+		m := last.Load()
+		if m == nil || m.group != g {
+			f := g.Member(member)
+			if f == nil {
+				return qualified(in, ctx, env)
+			}
+			m = &groupMember{group: g, decl: f}
+			last.Store(m)
+		}
+		sc.group = g
+		return boxed(site.invoke(in, ctx, env, sc, name, m.decl))
+	}
+}
+
+// A groupMember is the member a group call site last called, so the site
+// needn't search the group for it again.
+type groupMember struct {
+	group *syntax.FormulasDecl
+	decl  *syntax.FormulaDecl
 }
 
 // num is the call where a number of lane is wanted: unboxed when the
