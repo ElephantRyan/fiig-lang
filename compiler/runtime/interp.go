@@ -76,6 +76,9 @@ type Interp struct {
 	// jsonDecoderKey; jsonBuildMu is held while one is built.
 	jsonDecoders sync.Map
 	jsonBuildMu  sync.Mutex
+	// rowTypes is each model's field types as a query reads its rows
+	// (sqlrow.go), by *syntax.ModelDecl.
+	rowTypes sync.Map
 	// walkOnly runs bodies with evalBlock instead, for tests that compare
 	// the two.
 	walkOnly bool
