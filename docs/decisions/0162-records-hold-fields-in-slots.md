@@ -1,6 +1,6 @@
 # ADR 0162: Records Hold Their Fields in Slots
 
-Status: Proposed
+Status: Accepted (2026-12-13, by the owner, as proposed).
 Date: 2026-12-08
 Amends: ADR 0154 §1 (a record's representation, which tier 4 would have
 changed by generating Go structs).
@@ -24,7 +24,7 @@ Nothing a program can see depends on records being maps. A model's fields
 are fixed by its declaration, and `copy` replaces fields rather than
 adding them.
 
-## Decision (proposed)
+## Decision
 
 ### 1. A record is a shape and a slice of slots
 
