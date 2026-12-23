@@ -2,8 +2,10 @@ package runtime
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"sync/atomic"
+	"unsafe"
 
 	"fiig-lang/compiler/syntax"
 	"fiig-lang/compiler/types"
@@ -117,7 +119,9 @@ func compileCall(e *syntax.CallExpr, r *resolver) cexpr {
 			qualified := compileQualified(e, callee, args)
 			at := r.slotOf(root.Name)
 			if at < 0 {
-				return qualified // the root isn't a local: no value to compile
+				// The root isn't a local: no value to compile, but it may
+				// name an imported enum's variant (`db.SqlValue.Int(...)`).
+				return compileImportedVariant(e, root.Name, target.Field, callee.Field, args, qualified)
 			}
 			method := compileValueMethodCall(e, compileExpr(target, r), callee.Field, args, r)
 			return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
@@ -129,6 +133,42 @@ func compileCall(e *syntax.CallExpr, r *resolver) cexpr {
 		}
 	}
 	return nil
+}
+
+// compileImportedVariant is a call `alias.Enum.Variant(args)`, which
+// evalQualifiedCallWith resolves by name each time: the site keeps the
+// variant it found while alias names the same package, and anything else
+// goes to qualified.
+func compileImportedVariant(e *syntax.CallExpr, alias, enum, variant string, args []cexpr, qualified cexpr) cexpr {
+	type found struct {
+		universe *types.Universe
+		decl     *syntax.EnumDecl
+		variant  syntax.EnumVariant
+	}
+	last := new(atomic.Pointer[found])
+	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
+		pkg, ok := in.scope(ctx).imports[alias]
+		if !ok {
+			return qualified(in, ctx, env)
+		}
+		f := last.Load()
+		if f == nil || f.universe != pkg.Universe {
+			decl, ok := pkg.Universe.Lookup(enum)
+			enumDecl, isEnum := decl.(*syntax.EnumDecl)
+			if !ok || !isEnum {
+				return qualified(in, ctx, env)
+			}
+			at := slices.IndexFunc(enumDecl.Variants, func(v syntax.EnumVariant) bool { return v.Name == variant })
+			if at < 0 {
+				return qualified(in, ctx, env)
+			}
+			f = &found{universe: pkg.Universe, decl: enumDecl, variant: enumDecl.Variants[at]}
+			last.Store(f)
+		}
+		return in.constructEnumWith(ctx, f.decl, f.variant, e.Args, env, func(i int) (Value, bool, *Fault) {
+			return args[i](in, ctx, env)
+		})
+	}
 }
 
 // compileQualified is evalQualifiedCall with the arguments compiled: a
@@ -315,18 +355,23 @@ func compileGroupCall(e *syntax.CallExpr, target, member string, args []cexpr, q
 	}
 	name, last := target+"."+member, new(atomic.Pointer[groupMember])
 	return func(in *Interp, ctx context.Context, env *Env) (Value, bool, *Fault) {
-		g, sc, ok := in.formulasGroup(in.scope(ctx), target)
-		if !ok {
-			return qualified(in, ctx, env)
-		}
+		sc := in.scope(ctx)
 		m := last.Load()
-		if m == nil || m.group != g {
+		if m == nil || m.universe != sc.universe || mapID(m.groups) != mapID(sc.groups) {
+			g, out, same, ok := in.resolveFormulasGroup(sc, target)
+			if !ok {
+				return qualified(in, ctx, env)
+			}
 			f := g.Member(member)
 			if f == nil {
 				return qualified(in, ctx, env)
 			}
-			m = &groupMember{group: g, decl: f}
+			m = &groupMember{group: g, decl: f, universe: sc.universe, groups: sc.groups, sc: out, same: same}
 			last.Store(m)
+		}
+		g := m.group
+		if !m.same {
+			sc = m.sc
 		}
 		sc.group = g
 		return in.evalDeclCallWith(ctx, sc, name, m.decl, e.Args, env, func(i int) (Value, bool, *Fault) {
@@ -335,11 +380,23 @@ func compileGroupCall(e *syntax.CallExpr, target, member string, args []cexpr, q
 	}
 }
 
-// A groupMember is the member a group call site last called, so the site
-// needn't search the group for it again.
+// A groupMember is the member a group call site last called, and the
+// scope it ran in, so the site needn't find the group and search it again
+// while its caller's universe and groups are the ones it was found from:
+// they are all resolveFormulasGroup reads besides the Interp's own, which
+// a compiled body has one of. same says the scope is the caller's.
 type groupMember struct {
-	group *syntax.FormulasDecl
-	decl  *syntax.FormulaDecl
+	group    *syntax.FormulasDecl
+	decl     *syntax.FormulaDecl
+	universe *types.Universe
+	groups   map[string]*types.GroupRef
+	sc       scope
+	same     bool
+}
+
+// mapID is m's identity: a map value is a pointer to its table.
+func mapID(m map[string]*types.GroupRef) unsafe.Pointer {
+	return *(*unsafe.Pointer)(unsafe.Pointer(&m))
 }
 
 // num is the call where a number of lane is wanted: unboxed when the

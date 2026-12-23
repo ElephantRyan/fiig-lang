@@ -14,18 +14,31 @@ import (
 // import for the latter (§2.5); here the package's own group is found by
 // name, since a package never appears among its own imports.
 func (in *Interp) formulasGroup(sc scope, name string) (*syntax.FormulasDecl, scope, bool) {
-	if g, ok := sc.groups[name]; ok && g.Formulas != nil {
-		if g.Package == nil {
-			return g.Formulas, in.localScope(sc, g.Formulas.Name), true
+	g, out, same, ok := in.resolveFormulasGroup(sc, name)
+	if same {
+		out = sc
+	}
+	return g, out, ok
+}
+
+// resolveFormulasGroup is formulasGroup, saying when the scope found is sc
+// itself (same) rather than one fixed by the group, so a call site can
+// keep the answer for every caller whose universe and groups are sc's.
+func (in *Interp) resolveFormulasGroup(sc scope, name string) (g *syntax.FormulasDecl, out scope, same, ok bool) {
+	if ref, found := sc.groups[name]; found && ref.Formulas != nil {
+		if ref.Package == nil {
+			out, same = in.localScopeOf(sc, ref.Formulas.Name)
+			return ref.Formulas, out, same, true
 		}
-		return g.Formulas, packageScope(g.Package), true
+		return ref.Formulas, packageScope(ref.Package), false, true
 	}
 	if d, found := sc.universe.Lookup(name); found {
 		if g, ok := d.(*syntax.FormulasDecl); ok {
-			return g, in.localScope(sc, g.Name), true
+			out, same = in.localScopeOf(sc, g.Name)
+			return g, out, same, true
 		}
 	}
-	return nil, scope{}, false
+	return nil, scope{}, false, false
 }
 
 // callFormula calls `group.member(args)`, running the member in its group's

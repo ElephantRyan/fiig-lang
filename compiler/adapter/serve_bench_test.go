@@ -6,6 +6,12 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"fiig-lang/compiler/checker"
+	"fiig-lang/compiler/parser"
+	"fiig-lang/compiler/runtime"
+	"fiig-lang/compiler/syntax"
+	"fiig-lang/compiler/types"
 )
 
 // fiig-bench's HTTP scenario (http/scenario.md there): one POST decodes a
@@ -44,7 +50,7 @@ var scoringProgram = []string{
         totalCents = totalCents + item.quantity * item.priceCents;
     }
 
-    tier = "bronze";
+    tier: string = "bronze";
     if (totalCents >= 100000) {
         tier = "gold";
     } else if (totalCents >= 20000) {
@@ -92,7 +98,7 @@ func scoringBody() string {
 }
 
 func BenchmarkScoringRequest(b *testing.B) {
-	h := handlerWithLimits(b, DefaultLimits(), scoringProgram...)
+	h := checkedHandler(b, scoringProgram...)
 	body := scoringBody()
 	b.ReportAllocs()
 	for b.Loop() {
@@ -104,4 +110,33 @@ func BenchmarkScoringRequest(b *testing.B) {
 			b.Fatalf("status %d: %s", rec.Code, rec.Body)
 		}
 	}
+}
+
+// checkedHandler is handlerWithLimits for a program the checker has seen
+// first, as fiig serve's has: the checker records each expression's lane,
+// and without them nothing compiles typed (ADR 0161).
+func checkedHandler(b *testing.B, srcs ...string) http.Handler {
+	var files []*syntax.File
+	var ad *syntax.AdapterDecl
+	for _, src := range srcs {
+		f, errs := parser.Parse(src)
+		if len(errs) > 0 {
+			b.Fatalf("parse: %v", errs)
+		}
+		files = append(files, f)
+		for _, d := range f.Decls {
+			if a, ok := d.(*syntax.AdapterDecl); ok {
+				ad = a
+			}
+		}
+	}
+	if diags := checker.Check(files, nil); len(diags) > 0 {
+		b.Fatalf("check: %v", diags)
+	}
+	u, _ := types.BuildUniverse(files)
+	h, err := HTTPHandlerWithLimits(ad, u, runtime.New(u, runtime.NewCapabilityRegistry()), DefaultLimits())
+	if err != nil {
+		b.Fatal(err)
+	}
+	return h
 }

@@ -175,6 +175,11 @@ so a program migrates once per release, and each is listed under
   allocates half as much and runs 12% faster, murmur2 4% and parsing 4%
   faster; a 20-row Postgres query allocates 8% fewer objects and 15% fewer
   bytes and runs 5% faster. Nothing in a program changes.
+- **Calls into a formulas group or an imported enum find their target
+  once per call site**, not by name on every call, and a query row's
+  column that is already the field's type is kept rather than copied. A
+  20-row Postgres query runs 5% faster with 5% fewer allocations. Nothing
+  in a program changes.
 
 ## v0.1.0-alpha.4.2.1 (2026-12-03)
 

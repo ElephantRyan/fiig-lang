@@ -53,6 +53,20 @@ func (in *Interp) localScope(sc scope, name string) scope {
 	return scope{universe: in.Universe, imports: in.Imports[name], groups: in.Groups[name]}
 }
 
+// localScopeOf is localScope, saying instead when the answer is sc itself
+// (same), whose scope is then left zero. Every bare call runs localScope,
+// so it stays as it is rather than calling this (fiig-bench G7).
+func (in *Interp) localScopeOf(sc scope, name string) (scope, bool) {
+	root := in.Universe.Root()
+	if sc.universe.Root() != root {
+		return scope{}, true
+	}
+	if _, topLevel := root.Decls[name]; !topLevel {
+		return scope{}, true
+	}
+	return scope{universe: in.Universe, imports: in.Imports[name], groups: in.Groups[name]}, false
+}
+
 // packageScope is the scope a dependency package's declarations run in.
 // An import keeps its whole Package when pkg lists it as a dependency, so
 // a call onward from there knows its path (ADR 0079 §6a) and its imports.

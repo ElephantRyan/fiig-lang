@@ -290,17 +290,20 @@ func readColumn(col string, v Value, t types.Type, what string) (Value, error) {
 	if _, isNone := v.(None); isNone {
 		return nil, refuse("only a `T | None` field reads NULL")
 	}
+	// stored is v as it came, returned when it reads as itself: returning
+	// a case's typed copy would box it again, an allocation a column.
+	stored := v
 	switch t := t.(type) {
 	case types.Primitive:
 		switch t.Name {
 		case "int":
-			if n, ok := v.(Int); ok {
-				return n, nil
+			if _, ok := v.(Int); ok {
+				return stored, nil
 			}
 		case "float":
 			switch v := v.(type) {
 			case Float:
-				return v, nil
+				return stored, nil
 			case Int:
 				if f := float64(v); math.Abs(f) <= 1<<53 {
 					out, _ := NewFloat(f)
@@ -328,7 +331,7 @@ func readColumn(col string, v Value, t types.Type, what string) (Value, error) {
 		case "string":
 			switch v := v.(type) {
 			case Str:
-				return v, nil
+				return stored, nil
 			case Bytes:
 				// Some drivers hand TEXT back as bytes, indistinguishable
 				// from a BLOB; valid UTF-8 reads as the text it is.
@@ -339,14 +342,14 @@ func readColumn(col string, v Value, t types.Type, what string) (Value, error) {
 		case "bytes":
 			switch v := v.(type) {
 			case Bytes:
-				return v, nil
+				return stored, nil
 			case Str:
 				return Bytes{B: []byte(v)}, nil
 			}
 		case "bool":
 			switch v := v.(type) {
 			case Bool:
-				return v, nil
+				return stored, nil
 			case Int:
 				if v == 0 || v == 1 {
 					return Bool(v == 1), nil
