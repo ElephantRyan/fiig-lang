@@ -1,6 +1,9 @@
 # ADR 0163: A Gateway That Needs a Transaction
 
-Status: Proposed
+Status: Accepted (2026-12-22, by the owner; open questions settled as
+recommended: the keyword is `transaction`, a helper's call is reported,
+the SQL hint is left for later). Implemented 2026-12-22 on alpha.4.3; see
+Implementation notes.
 Date: 2026-12-19
 Amends: `grammar.md` (`gateway-decl` gains an optional `transaction`
 after its capability), `bug-classes.md` (adds C9).
@@ -80,7 +83,7 @@ is lexically in an activity or a test: a gateway may not call a gateway
 workflows. Whether a call is inside a `transaction` block is already
 known where it is made, which is how C1, C4 and C8 are checked.
 
-## Decision (proposed)
+## Decision
 
 ### 1. `transaction` after the capability
 
@@ -206,3 +209,21 @@ does nothing.
    same case when this is built.
 3. **The hint from Alternatives**, whether to add it with this ADR or
    later.
+
+## Implementation notes (2026-12-22)
+
+- `GatewayDecl.Transaction`, parsed after the capability (not in a fake's
+  optional `requires`). `fiig fmt` prints it with the capability, the LSP
+  hover shows it, and a registry card carries it: `fiig catalog diff`
+  calls marking a gateway Major (callers outside a block stop checking) and
+  unmarking it Minor.
+- C9 sits in `checkTransactionForGateway`, beside C4, so a call by bare
+  name, by an import alias and into a capability group are all checked.
+  Inside a marked gateway nothing is reported, since B3 already refuses
+  its gateway calls.
+- §3's fault is in `Interp.Call`, before the call starts, so the compiled
+  call path is untouched.
+- Open question 3, the SQL hint: C9 fires on gateways already marked, so
+  a hint that a gateway's query locks has no diagnostic to ride on. It
+  would need a check of its own on unmarked gateways, which Alternatives
+  turned down. Not built.

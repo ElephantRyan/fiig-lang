@@ -81,6 +81,7 @@ outright, not deferred. See "Explicitly out of scope" below for why.
 | C6 | A `savepoint` outside a `transaction` block (ADR 0119 §2): it belongs to the transaction around it | Attested — `compiler/checker`'s `TestSavepointMistakes` |
 | C7 | A `savepoint` inside a `concurrent` body (ADR 0119 §2): a transaction's savepoints are one stack on its one connection | Attested — `TestSavepointMistakes` |
 | C8 | A `readOnly` transaction block calls its capability's `execute`, directly or through a gateway of that capability whose body or private helper does (ADR 0119 §4); writes the checker can't see fault in the database | Attested — `TestSavepointMistakes`, `TestAReadOnlyGatewayMayNotExecute` |
+| C9 | A gateway marked `requires Capability transaction` is called outside a `transaction` block (ADR 0163): a lock or read it takes ends with its statement, since outside a transaction each call borrows a pooled connection (ADR 0084). A helper is checked apart from its callers, so a helper calling one is reported too | Attested — `compiler/checker`'s `TestAGatewayThatNeedsATransactionOutsideOneIsC9`, `TestAnActivityHelperCallingAMarkedGatewayIsC9` |
 
 ## D. Concurrency errors
 

@@ -18,6 +18,11 @@ import (
 // are specifically "network" ones, so this doesn't try to report C1 as a
 // distinct tag.
 //
+// C9 is a gateway marked `requires Capability transaction` called
+// outside any transaction block (ADR 0163): a lock or a read it takes
+// would end with its statement. Inside a block of another capability, C4
+// already reports the call.
+//
 // C3 ("write+read pattern without transaction block") was dropped outright,
 // not deferred — see bug-classes.md's "Explicitly out of scope" section for
 // the full reasoning. Short version: the semantic rule still stands (single
@@ -32,6 +37,9 @@ import (
 // make.
 func (c *checker) checkTransactionForGateway(gw *syntax.GatewayDecl, at lexer.Pos) {
 	if c.activeTransaction == "" {
+		if gw.Transaction && !c.inTransactionGateway {
+			c.report(at, "C9", "%s requires a %s transaction; call it inside `transaction %s { ... }` (ADR 0163)", gw.Name, gw.Requires, gw.Requires)
+		}
 		return
 	}
 	if gw.Requires != c.activeTransaction {

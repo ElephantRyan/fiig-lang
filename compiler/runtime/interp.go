@@ -160,6 +160,9 @@ func (in *Interp) Call(ctx context.Context, name string, args map[string]Value) 
 		if !found {
 			return nil, Faultf("package %s has no declaration %q", pkg.Path, name)
 		}
+		if f := needsTransaction(ctx, decl); f != nil {
+			return nil, f
+		}
 		ctx, endOwner := withResourceOwner(ctx)
 		defer endOwner()
 		return in.callDecl(ctx, packageScope(pkg), name, decl, args)
@@ -168,9 +171,26 @@ func (in *Interp) Call(ctx context.Context, name string, args map[string]Value) 
 	if !found {
 		return nil, Faultf("undefined declaration %q", name)
 	}
+	if f := needsTransaction(ctx, decl); f != nil {
+		return nil, f
+	}
 	ctx, endOwner := withResourceOwner(ctx)
 	defer endOwner()
 	return in.callDecl(ctx, scope{universe: in.Universe, imports: in.Imports[name], groups: in.Groups[name]}, name, decl, args)
+}
+
+// needsTransaction is C9 for a call the checker doesn't see: a gateway
+// marked `transaction` run as the entry point, with no transaction of its
+// capability open (ADR 0163 §3).
+func needsTransaction(ctx context.Context, decl syntax.Decl) *Fault {
+	gw, ok := decl.(*syntax.GatewayDecl)
+	if !ok || !gw.Transaction {
+		return nil
+	}
+	if _, open := lookupActiveTx(ctx, gw.Requires); open {
+		return nil
+	}
+	return Faultf("%s requires a %s transaction; call it from an activity, inside `transaction %s { ... }` (ADR 0163)", gw.Name, gw.Requires, gw.Requires)
 }
 
 type entryKey struct{}

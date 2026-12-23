@@ -302,8 +302,11 @@ type GatewayDecl struct {
 	// RequiresStart is where the capability's name is written, for Go to
 	// Declaration on a `requires` clause.
 	RequiresStart lexer.Pos
-	Idempotent    bool // ADR 0014
-	Body          *Block
+	// Transaction is `requires Capability transaction`: the gateway is
+	// called only inside a transaction block of its capability (ADR 0163).
+	Transaction bool
+	Idempotent  bool // ADR 0014
+	Body        *Block
 }
 
 // ActivityDecl is `activity` (ADR 0030, widened by ADR 0044) — the reusable

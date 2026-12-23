@@ -664,14 +664,18 @@ func (p *printer) printCallableDecl(keyword, name string, params []syntax.Param,
 	p.printProducingBody(body)
 }
 
-// printGatewayDecl prints a gateway's `requires Capability` and
-// `idempotent` clauses on the signature's line when the whole header fits,
+// printGatewayDecl prints a gateway's `requires Capability [transaction]`
+// and `idempotent` clauses on the signature's line when the whole header fits,
 // and otherwise under it (printClauses). `{` is never on a line of its own.
 func (p *printer) printGatewayDecl(d *syntax.GatewayDecl) {
 	sigLine := startLine(d)
 	var clauses []string
 	if d.Requires != "" {
-		clauses = append(clauses, "requires "+d.Requires)
+		requires := "requires " + d.Requires
+		if d.Transaction {
+			requires += " transaction"
+		}
+		clauses = append(clauses, requires)
 	}
 	if d.Idempotent {
 		clauses = append(clauses, "idempotent")

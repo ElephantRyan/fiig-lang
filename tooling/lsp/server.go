@@ -870,6 +870,9 @@ func describe(d syntax.Decl, member string) string {
 		out := sig("gateway", d.Name, d.Params, d.ReturnType)
 		if d.Requires != "" {
 			out += "\n    requires " + d.Requires
+			if d.Transaction {
+				out += " transaction"
+			}
 		}
 		if d.Idempotent {
 			out += "\n    idempotent"

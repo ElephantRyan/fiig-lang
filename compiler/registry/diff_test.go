@@ -238,3 +238,16 @@ func TestDiffReportsNewEnvironmentVariables(t *testing.T) {
 		}
 	}
 }
+
+// ADR 0163: marking a gateway breaks callers outside a transaction block;
+// unmarking it breaks none.
+func TestDiffATransactionMarker(t *testing.T) {
+	plain := []*Card{{Name: "lockOrder", Kind: "gateway", Requires: "Database"}}
+	marked := []*Card{{Name: "lockOrder", Kind: "gateway", Requires: "Database", Transaction: true}}
+	if bump, changes := Diff(plain, marked); bump != Major {
+		t.Fatalf("marking: want Major, got %s (%+v)", bump, changes)
+	}
+	if bump, changes := Diff(marked, plain); bump != Minor {
+		t.Fatalf("unmarking: want Minor, got %s (%+v)", bump, changes)
+	}
+}

@@ -122,7 +122,10 @@ type Card struct {
 
 	Requires   string `json:"requires,omitempty"`   // gateway's capability (grammar.md §4)
 	Idempotent bool   `json:"idempotent,omitempty"` // gateway only (ADR 0014)
-	Pure       bool   `json:"pure,omitempty"`
+	// Transaction is a gateway called only inside a transaction block of
+	// its capability (ADR 0163).
+	Transaction bool `json:"transaction,omitempty"`
+	Pure        bool `json:"pure,omitempty"`
 	// Environment is a config card's variables (ADR 0071 §5), so a reader
 	// knows what a package needs from a deployment before using it.
 	Environment []EnvVar `json:"environment,omitempty"`
@@ -258,7 +261,7 @@ func BuildCard(decl syntax.Decl, source string) *Card {
 		return &Card{
 			Name: d.Name, Kind: "gateway", Catalog: Default, Source: source,
 			Params: paramParams(d.Params), Returns: typeString(d.ReturnType), Error: errorTypeOf(d.ReturnType),
-			Requires: d.Requires, Idempotent: d.Idempotent, Dependencies: bodyCallNames(d.Body), Uses: syntax.BodyCapabilityCalls(d.Body),
+			Requires: d.Requires, Idempotent: d.Idempotent, Transaction: d.Transaction, Dependencies: bodyCallNames(d.Body), Uses: syntax.BodyCapabilityCalls(d.Body),
 		}
 	case *syntax.WorkflowDecl:
 		return &Card{Name: d.Name, Kind: "workflow", Catalog: Composition, Source: source, Params: paramParams(d.Params), Returns: typeString(d.ReturnType), Error: errorTypeOf(d.ReturnType), Dependencies: bodyCallNames(d.Body), Uses: syntax.BodyCapabilityCalls(d.Body)}

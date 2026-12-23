@@ -1011,3 +1011,23 @@ func unparen(e syntax.Expr) syntax.Expr {
 	}
 	return e
 }
+
+// ADR 0163: `transaction` after the capability marks a gateway called only
+// inside a transaction block.
+func TestParseGatewayThatNeedsATransaction(t *testing.T) {
+	f := mustParse(t, `
+gateway lockOrder(id: string) -> int | None requires Database transaction idempotent {
+    return Database.queryOne("SELECT 1 FROM orders WHERE id = ? FOR UPDATE", id);
+}`)
+	gw := f.Decls[0].(*syntax.GatewayDecl)
+	if gw.Requires != "Database" || !gw.Transaction || !gw.Idempotent {
+		t.Fatalf("Requires=%q Transaction=%v Idempotent=%v", gw.Requires, gw.Transaction, gw.Idempotent)
+	}
+	plain := mustParse(t, `
+gateway saveOrder(id: string) -> int requires Database {
+    return Database.execute("INSERT INTO orders (id) VALUES (?)", id);
+}`).Decls[0].(*syntax.GatewayDecl)
+	if plain.Transaction {
+		t.Fatal("an unmarked gateway parsed as needing a transaction")
+	}
+}

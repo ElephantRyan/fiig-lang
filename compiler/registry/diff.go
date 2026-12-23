@@ -171,6 +171,12 @@ func cardDiff(old, newer *Card) []Change {
 			if old.Requires != newer.Requires {
 				out = append(out, note(Major, "required capability changed from %q to %q", old.Requires, newer.Requires))
 			}
+			// ADR 0163: a caller outside a transaction block stops checking.
+			if !old.Transaction && newer.Transaction {
+				out = append(out, note(Major, "now needs a %s transaction", newer.Requires))
+			} else if old.Transaction && !newer.Transaction {
+				out = append(out, note(Minor, "no longer needs a transaction"))
+			}
 			if old.Idempotent && !newer.Idempotent {
 				out = append(out, note(Major, "no longer idempotent"))
 			} else if !old.Idempotent && newer.Idempotent {

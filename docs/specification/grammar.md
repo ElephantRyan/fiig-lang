@@ -266,9 +266,13 @@ both constructed and matched exhaustively in
 rule-decl       ::= 'rule' identifier params '->' type block
 conversion-decl ::= 'conversion' identifier params '->' type block
 activity-decl   ::= 'activity' identifier params '->' type block
-gateway-decl    ::= 'gateway' identifier params '->' type 'requires' identifier [ 'idempotent' ] block
+gateway-decl    ::= 'gateway' identifier params '->' type 'requires' identifier [ 'transaction' ] [ 'idempotent' ] block
 workflow-decl   ::= 'workflow' identifier params '->' type block
 ```
+
+ADR 0163: `requires Database transaction` says the gateway is called only
+inside a `transaction Database` block; a call outside one is C9, and the
+gateway as `fiig run`'s entry point faults.
 
 Line breaks don't matter to the grammar. `fiig fmt` writes a gateway's
 `requires` and `idempotent` on its signature's line when the whole header

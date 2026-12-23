@@ -944,6 +944,11 @@ func (p *Parser) parseGateway(inFake bool) *syntax.GatewayDecl {
 		p.expect(lexer.KwRequires)
 		capability = p.expectName()
 	}
+	transaction := false
+	if capability.Text != "" && p.at(lexer.KwTransaction) {
+		p.advance()
+		transaction = true
+	}
 	idempotent := false
 	if p.at(lexer.KwIdempotent) {
 		p.advance()
@@ -952,7 +957,7 @@ func (p *Parser) parseGateway(inFake bool) *syntax.GatewayDecl {
 	body := p.parseBlock()
 	return &syntax.GatewayDecl{
 		Span: syntax.Span{Start: start, End: body.End}, Name: name.Text, Params: params,
-		ReturnType: ret, Requires: capability.Text, RequiresStart: capability.Start, Idempotent: idempotent, Body: body,
+		ReturnType: ret, Requires: capability.Text, RequiresStart: capability.Start, Transaction: transaction, Idempotent: idempotent, Body: body,
 	}
 }
 

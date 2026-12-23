@@ -11,6 +11,13 @@ so a program migrates once per release, and each is listed under
 
 ### Added
 
+- **A gateway can say it needs a transaction** (ADR 0163):
+  `requires Database transaction`. Call it outside a
+  `transaction Database { ... }` block and `fiig check` reports C9; run it
+  as `fiig run`'s entry point and it faults. Outside a transaction each
+  statement commits alone, so a lock taken with `SELECT ... FOR UPDATE`
+  ended with its statement, silently. Marking a published gateway is a
+  major version change.
 - **A program writes log lines** (ADR 0159): `Log.debug`,
   `Log.info` and `Log.warn` take a string and write it to the runtime's log
   at that level, as event `program`, with the request's id. `Log` is a local

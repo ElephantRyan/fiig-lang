@@ -590,12 +590,12 @@ func (c *checker) checkPrivateBlock(entry syntax.Decl, block *syntax.PrivateBloc
 		if h, ok := m.(*syntax.HelperDecl); ok {
 			c.callerKind = kind
 			if gw, ok := entry.(*syntax.GatewayDecl); ok {
-				c.requires = gw.Requires
+				c.requires, c.inTransactionGateway = gw.Requires, gw.Transaction
 			}
 			c.inHelper = true
 			c.checkCallable(h.Params, h.ReturnType, h.Body)
 			c.inHelper = false
-			c.requires = ""
+			c.requires, c.inTransactionGateway = "", false
 			continue
 		}
 		c.checkDecl(m)
@@ -754,6 +754,10 @@ type checker struct {
 	// requires is the capability the gateway being checked requires, "" when
 	// the declaration isn't a gateway. A gateway may use only that one (P7).
 	requires string
+	// inTransactionGateway is true while checking a gateway marked
+	// `transaction`, or its file's helpers: it always runs inside one, so
+	// what it calls does too (ADR 0163, C9).
+	inTransactionGateway bool
 	// foreignWorkflow is the import alias of the package whose workflow
 	// the call being checked names, set just before callDecl and read
 	// once by checkEffect (ADR 0079 §1); "" otherwise.
@@ -1116,11 +1120,11 @@ func (c *checker) checkDecl(d syntax.Decl) {
 		c.checkCallable(d.Params, d.ReturnType, d.Body)
 	case *syntax.GatewayDecl:
 		c.callerKind = kindGateway
-		c.requires = d.Requires
+		c.requires, c.inTransactionGateway = d.Requires, d.Transaction
 		c.checkRequires(d)
 		c.checkNoPrivateEscape(d.Params, d.ReturnType)
 		c.checkCallable(d.Params, d.ReturnType, d.Body)
-		c.requires = ""
+		c.requires, c.inTransactionGateway = "", false
 	case *syntax.WorkflowDecl:
 		c.callerKind = kindWorkflow
 		c.checkNoPrivateEscape(d.Params, d.ReturnType)
