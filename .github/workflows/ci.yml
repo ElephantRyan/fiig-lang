@@ -60,6 +60,10 @@ jobs:
       - run: bash .github/perf-compare.sh "$BASE"
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq valgrind
+      - run: bash .github/perf-instructions.sh "$BASE"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
 
   intellij:
     runs-on: ubuntu-latest

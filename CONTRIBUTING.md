@@ -36,10 +36,13 @@ Go code is formatted with `gofmt`, and `.fiig` files with `fiig fmt -w`.
 
 The interpreter's speed is checked too (ADR 0154 §4).
 `compiler/runtime/testdata/bench.json` records each workload's
-allocations, and `go test` fails when one moves; rerun with
+allocations, and `testdata/copies.json` the times a growing list or bytes
+value had to copy, and `go test` fails when one moves; rerun with
 `-update-bench` when the change is meant, so the new number is in the
 diff. CI times every change against its base with
-`.github/perf-compare.sh`, which you can run locally. After a change to
+`.github/perf-compare.sh`, and counts each workload's instructions with
+`.github/perf-instructions.sh` (Valgrind's Cachegrind, Linux), failing a
+workload 2% over its base; you can run both locally. After a change to
 how locals are resolved, run the tests with `FIIG_STRICT_SLOTS=1`, which
 makes a name bound without a slot a panic. After a change to the checker
 or to what the runtime compiles, run them with `FIIG_STRICT_LANES=1`,

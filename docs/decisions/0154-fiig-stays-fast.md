@@ -203,6 +203,15 @@ the same suite. fiig follows the second shape:
   interleaved, ten times each, and compares them with `benchstat`; it
   fails on a workload more than 10% slower with p < 0.05. Rust's
   compiler runs a check like this on every merged change (rustc-perf).
+- **Counts that layout doesn't move** (added 2026-12-22, fiig-bench PLAN
+  §6). Buffer copies are gated exactly beside allocations
+  (`testdata/copies.json`), and a second CI step counts each workload's
+  instructions an iteration with Cachegrind on the change and its base
+  (`.github/perf-instructions.sh`), failing one more than 2% over. Wall
+  time moved up to 7% between builds of the same code; on identical code
+  the instruction count moves under 0.25%. The allocation gate measures
+  with the collector off, since a collection mid-run empties the
+  runtime's `sync.Pool`s and costs allocations a steady state doesn't pay.
 - **A history.** Each release's numbers are added to this ADR's results
   section, so a slow drift across releases is visible even when no single
   change tripped the gate.
