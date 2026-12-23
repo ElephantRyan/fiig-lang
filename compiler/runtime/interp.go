@@ -279,7 +279,12 @@ func (in *Interp) callDeclLanes(ctx context.Context, sc scope, displayName strin
 	}
 	// The frame's context layer carries both the depth and the scope, and
 	// its root scope is the body's (ADR 0115 §3, §5).
-	fr.ctx = &callCtx{Context: ctx, info: callInfo{sc: sc, depth: depth}, done: ctx.Done()}
+	if traced || !pureKind(kind) {
+		fr.ctx = &callCtx{Context: ctx, info: callInfo{sc: sc, depth: depth}, done: ctx.Done()}
+	} else {
+		fr.own = callCtx{Context: ctx, info: callInfo{sc: sc, depth: depth}, done: ctx.Done()}
+		fr.ctx = &fr.own
+	}
 	outer := ctx
 	ctx = fr.ctx
 	env := &fr.env
@@ -386,6 +391,14 @@ func callableShape(decl syntax.Decl) ([]syntax.Param, *syntax.Block, SpanKind, b
 	default:
 		return nil, nil, "", false
 	}
+}
+
+// pureKind says a declaration of kind touches no capability (B10), so no Go
+// code its call reaches keeps its context: the frame may hold the
+// context layer (callFrame). A traced call's span may outlive it, and
+// callDeclLanes allocates that one either way.
+func pureKind(kind SpanKind) bool {
+	return kind == SpanRule || kind == SpanFormula || kind == SpanConversion
 }
 
 // EvalExpr evaluates a bare expression against env — exported for

@@ -48,7 +48,9 @@ type callKey struct{}
 // call, since fiig has no closures, so a compiled body's frames are
 // reused (fiig-bench G7). The context layer is the exception: Go code the
 // call hands it to may keep it (database/sql's rows watch it until they
-// close), so each call allocates its own.
+// close), so a call that can reach such code allocates its own. A rule,
+// formula or conversion can't: it touches no capability (B10), so it uses
+// own, the layer kept in its frame.
 //
 // ADR 0161 §3: the frame is also what a compiled scope's typed code
 // reads besides its locals, through Env.call: the Interp, the context,
@@ -58,6 +60,7 @@ type callKey struct{}
 // which is compiled for one.
 type callFrame struct {
 	ctx  *callCtx
+	own  callCtx
 	stop *stopFlag
 	env  Env
 	args [frameArgs]Value
@@ -227,6 +230,7 @@ func (fr *callFrame) release() {
 	fr.env.vars = nil
 	fr.args = [frameArgs]Value{}
 	fr.ctx, fr.stop = nil, nil
+	fr.own = callCtx{}
 	fr.ret = 0
 	body.frames.Put(fr)
 }

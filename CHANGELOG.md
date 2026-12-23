@@ -169,6 +169,12 @@ so a program migrates once per release, and each is listed under
   murmur2 runs 6% faster with half the allocations; a Postgres query
   allocates 16 to 27% fewer objects, and a 20-row one runs about 7%
   faster. Nothing in a program changes.
+- **A rule, formula or conversion call allocates nothing for its context.**
+  Such a call touches no capability, so no Go code it reaches can keep its
+  context, and the context layer lives in its reused frame. Call-heavy code
+  allocates half as much and runs 12% faster, murmur2 4% and parsing 4%
+  faster; a 20-row Postgres query allocates 8% fewer objects and 15% fewer
+  bytes and runs 5% faster. Nothing in a program changes.
 
 ## v0.1.0-alpha.4.2.1 (2026-12-03)
 

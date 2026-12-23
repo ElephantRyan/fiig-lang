@@ -1,13 +1,13 @@
 {
-  "build": 30057,
-  "bytes": 6,
-  "calls": 200029,
-  "enums": 100012,
-  "floats": 7,
-  "forms": 11727,
-  "json": 629,
-  "murmur2": 39910,
-  "parse": 100007,
-  "records": 20006,
-  "while": 6
+  "build": 30056,
+  "bytes": 5,
+  "calls": 100006,
+  "enums": 100007,
+  "floats": 6,
+  "forms": 11726,
+  "json": 628,
+  "murmur2": 29907,
+  "parse": 100002,
+  "records": 20005,
+  "while": 5
 }
