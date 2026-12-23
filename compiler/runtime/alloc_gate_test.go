@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"flag"
 	"os"
+	goruntime "runtime"
 	"runtime/debug"
 	"testing"
 )
@@ -49,7 +50,11 @@ func TestWorkloadAllocations(t *testing.T) {
 	// them costs allocations the program's steady state doesn't pay, so
 	// how much other tests allocated could move the count. With the
 	// collector off the pools stay warm and the count is the same each run.
+	// A pool also keeps an item per processor that no other processor can
+	// take, so a run that moves processors midway allocates again; on one
+	// processor it can't move (CI's forms read 20 over its record).
 	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	defer goruntime.GOMAXPROCS(goruntime.GOMAXPROCS(1))
 	got := map[string]int64{}
 	for _, w := range workloads {
 		run := w.build(t)
