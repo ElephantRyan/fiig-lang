@@ -29,10 +29,26 @@ func (in *Interp) readQueryResult(op string, got Value, into types.Type) (Value,
 // row type: a queryOne result is None or one row, a queryMany result a
 // list of rows. A mismatch is a fault at the query (§8).
 func (in *Interp) readQuery(op string, got Value, into types.Type) (Value, *Fault) {
+	var model *syntax.ModelDecl
+	if named, ok := into.(types.Named); ok {
+		model, _ = named.Decl.(*syntax.ModelDecl)
+	}
+	var plan *rowPlan
 	read := func(v Value) (Value, *Fault) {
 		row, ok := v.(Record)
 		if !ok {
 			return nil, Faultf("Database.%s: the provider returned %s, not a row", op, v)
+		}
+		if model != nil && row.shape != nil {
+			if plan == nil || plan.shape != row.shape {
+				plan = in.planRows(row.shape, model)
+			}
+			if out, ok, err := plan.read(row); ok {
+				if err != nil {
+					return nil, Faultf("Database.%s: %v", op, err)
+				}
+				return out, nil
+			}
 		}
 		out, err := readRow(row, into, in.fieldType)
 		if err != nil {
@@ -136,6 +152,100 @@ func readModelRow(row Record, decl *syntax.ModelDecl, u fieldTypes) (Value, erro
 		vals[i] = read
 	}
 	return RecordOf(ShapeOf(decl), vals), nil
+}
+
+// A rowPlan is how readModelRow's match comes out for rows of one shape:
+// the slot of each field's column, the field's type, and its name for a
+// mismatch. A query's rows share a shape, so its rows are matched once
+// rather than once each (fiig-bench G7).
+type rowPlan struct {
+	shape  *Shape
+	out    *Shape
+	slots  []int
+	types  []types.Type
+	labels []string
+}
+
+// planRows is the plan for reading decl from rows of shape, or a plan that
+// reads none when they don't match, so readModelRow reports why.
+func (in *Interp) planRows(shape *Shape, decl *syntax.ModelDecl) *rowPlan {
+	plan := &rowPlan{shape: shape}
+	all := decl.AllFields()
+	fieldTypes, ok := in.modelRowTypes(decl, all)
+	if !ok || len(shape.Names) != len(all) {
+		return plan
+	}
+	slots := make([]int, len(all))
+	labels := make([]string, len(all))
+	taken := make([]bool, len(shape.Names))
+	keys := make(map[string]bool, len(all))
+	for _, f := range all {
+		key := syntax.ColumnKey(f.Name)
+		if keys[key] {
+			return plan
+		}
+		keys[key] = true
+	}
+	for i, f := range all {
+		slot := shape.Index(f.Name)
+		if slot < 0 {
+			key := syntax.ColumnKey(f.Name)
+			for j, col := range shape.Names {
+				if syntax.ColumnKey(col) == key {
+					if slot >= 0 {
+						return plan
+					}
+					slot = j
+				}
+			}
+		}
+		if slot < 0 || taken[slot] {
+			return plan
+		}
+		taken[slot] = true
+		slots[i], labels[i] = slot, decl.Name+"."+f.Name
+	}
+	plan.out, plan.slots, plan.types, plan.labels = ShapeOf(decl), slots, fieldTypes, labels
+	return plan
+}
+
+// read is row read by plan, and false when the plan doesn't read it: it
+// has no match, or row lacks one of its shape's fields.
+func (plan *rowPlan) read(row Record) (Value, bool, error) {
+	if plan.out == nil || len(row.vals) != len(plan.shape.Names) {
+		return nil, false, nil
+	}
+	vals := make([]Value, len(plan.slots))
+	for i, slot := range plan.slots {
+		v := row.vals[slot]
+		if v == nil {
+			return nil, false, nil
+		}
+		read, err := readColumn(plan.shape.Names[slot], v, plan.types[i], plan.labels[i])
+		if err != nil {
+			return nil, true, err
+		}
+		vals[i] = read
+	}
+	return RecordOf(plan.out, vals), true, nil
+}
+
+// modelRowTypes is the type of each of decl's fields, all, resolved once
+// per model.
+func (in *Interp) modelRowTypes(decl *syntax.ModelDecl, all []syntax.Field) ([]types.Type, bool) {
+	if got, ok := in.rowTypes.Load(decl); ok {
+		return got.([]types.Type), true
+	}
+	fieldTypes := make([]types.Type, len(all))
+	for i, f := range all {
+		ft, ok := in.fieldType(decl, f.Type)
+		if !ok {
+			return nil, false
+		}
+		fieldTypes[i] = ft
+	}
+	in.rowTypes.Store(decl, fieldTypes)
+	return fieldTypes, true
 }
 
 // lookedFor is a field's name and its snake_case spelling, the two a

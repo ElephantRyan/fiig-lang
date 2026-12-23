@@ -172,3 +172,54 @@ func TestAMissingOptionalColumnSaysSelectNull(t *testing.T) {
 		t.Fatalf("err = %v, want the NULL AS hint", err)
 	}
 }
+
+// fiig-bench G7: a query's rows share a shape, which readQuery matches to
+// the model once; it reads what readRow reads and refuses what it refuses.
+func TestAQueryReadsItsRowsAsReadRowDoes(t *testing.T) {
+	u := universeFromSource(t, `model Rating {
+    userId: string;
+    createdAt: int;
+    score: int;
+}`)
+	d, _ := u.Lookup("Rating")
+	rating := types.Named{Name: "Rating", Decl: d}
+	in := New(u, nil)
+	rows := func(names []string, vals ...[]Value) List {
+		shape := ShapeNamed("", names)
+		list := List{}
+		for _, row := range vals {
+			list.Elems = append(list.Elems, RecordOf(shape, row))
+		}
+		return list
+	}
+	for _, c := range []struct {
+		names []string
+		vals  [][]Value
+	}{
+		{[]string{"user_id", "created_at", "score"}, [][]Value{{Str("u1"), Int(7), Int(9)}, {Str("u2"), Int(8), Int(10)}}},
+		{[]string{"userId", "createdAt", "score"}, [][]Value{{Str("u1"), Int(7), Int(9)}}},
+		{[]string{"user_id", "userid", "score"}, [][]Value{{Str("a"), Str("b"), Int(1)}}},
+		{[]string{"user_id", "score"}, [][]Value{{Str("a"), Int(1)}}},
+		{[]string{"user_id", "created_at", "score", "extra"}, [][]Value{{Str("a"), Int(1), Int(2), Int(3)}}},
+		{[]string{"user_id", "created_at", "score"}, [][]Value{{Str("a"), Str("late"), Int(2)}}},
+		{[]string{"user_id", "created_at", "score"}, [][]Value{{Str("a"), nil, Int(2)}}},
+	} {
+		list := rows(c.names, c.vals...)
+		got, fault := in.readQuery("queryMany", list, rating)
+		for i, e := range list.Elems {
+			want, err := readRow(e.(Record), rating, universeFields(u))
+			if err != nil {
+				if fault == nil || !strings.Contains(fault.Error(), err.Error()) {
+					t.Errorf("%v: fault = %v, want %v", c.names, fault, err)
+				}
+				break
+			}
+			if fault != nil {
+				t.Fatalf("%v: %v", c.names, fault)
+			}
+			if r := got.(List).Elems[i]; !Equal(r, want) || r.(Record).Shape() != want.(Record).Shape() {
+				t.Errorf("%v row %d: got %v, want %v", c.names, i, r, want)
+			}
+		}
+	}
+}

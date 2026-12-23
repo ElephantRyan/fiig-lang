@@ -4,10 +4,10 @@
   "calls": 200029,
   "enums": 100012,
   "floats": 7,
-  "forms": 11729,
+  "forms": 11727,
   "json": 629,
-  "murmur2": 79101,
-  "parse": 110005,
+  "murmur2": 39910,
+  "parse": 100007,
   "records": 20006,
-  "while": 8
+  "while": 6
 }

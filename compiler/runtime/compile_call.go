@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 
 	"fiig-lang/compiler/syntax"
@@ -440,7 +441,14 @@ func resolveMethod(kind, method string) *methodSite {
 // placeArgs does, and calls it on t, through what site last resolved for
 // t's kind.
 func builtinCall(in *Interp, ctx context.Context, env *Env, e *syntax.CallExpr, t Value, method string, args []cexpr, named bool, site *atomic.Pointer[methodSite]) (Value, bool, *Fault) {
-	argVals := make([]Value, len(args))
+	var argVals []Value
+	if n := len(args); n > 0 && n <= len(builtinArgs{}) {
+		buf := builtinArgPool.Get().(*builtinArgs)
+		defer buf.release()
+		argVals = buf[:n:n]
+	} else {
+		argVals = make([]Value, n)
+	}
 	for i, a := range args {
 		v, earlyReturn, fault := a(in, ctx, env)
 		if fault != nil || earlyReturn {
@@ -495,6 +503,19 @@ func builtinCall(in *Interp, ctx context.Context, env *Env, e *syntax.CallExpr, 
 		return nil, false, f
 	}
 	return v, false, nil
+}
+
+// builtinArgs is room for a built-in method's arguments. No built-in keeps
+// the slice it is passed, so builtinCall takes it from builtinArgPool and
+// gives it back after the call, rather than allocating one per call
+// (fiig-bench G7).
+type builtinArgs [4]Value
+
+var builtinArgPool = sync.Pool{New: func() any { return new(builtinArgs) }}
+
+func (b *builtinArgs) release() {
+	*b = builtinArgs{}
+	builtinArgPool.Put(b)
 }
 
 func hasNamedArg(args []syntax.Arg) bool {

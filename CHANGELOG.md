@@ -162,6 +162,13 @@ so a program migrates once per release, and each is listed under
   each allocating 68 to 79% fewer bytes; a Postgres query allocates about
   half as much again (one row 35 to 19 KB, 20 rows 174 to 91 KB) and a
   20-row one runs 23% faster. Nothing in a program changes.
+- **Built-in method calls and query rows allocate less** (fiig-bench G7).
+  A built-in method such as `data.slice(a, b)` takes room for its
+  arguments from a pool rather than a new slice each call, and a query
+  matches its rows' columns to the model once per result, not once a row.
+  murmur2 runs 6% faster with half the allocations; a Postgres query
+  allocates 16 to 27% fewer objects, and a 20-row one runs about 7%
+  faster. Nothing in a program changes.
 
 ## v0.1.0-alpha.4.2.1 (2026-12-03)
 
